@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BYOND Blades</title>
+<link rel="icon" type="image/png" href="icon.png">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a 2006 living-room console dashboard - glossy, confident, a little playful; plain words.
+   IDEA: the "blades" dashboard: coloured sheets that swing open left/right, one per area.
+   PICTURE: the open blade itself - full-bleed coloured panel with ambient ripples, menu box, detail pane.
+   COLOUR+TYPE: black bezel, brushed-grey blade edges; orange / gold / green / blue / violet sheets; Segoe UI -> Open Sans.
+   LAYOUT: fixed 1280x720 stage scaled to fit (letterboxed like a TV); below 760px the blades stack as an accordion. */
+:root{color-scheme:dark;--ink:#fff;--font:"Segoe UI","Open Sans",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:16px/1.4 var(--font);overflow:hidden;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#viewport{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden;background:radial-gradient(80% 70% at 50% 45%,#10205a,#030818 72%)}
+#stage{position:absolute;left:0;top:0;width:var(--sw,1280px);height:var(--sh,720px);transform-origin:0 0}
+
+/* ---- blades ---- */
+#blades{position:absolute;left:0;right:0;top:0;bottom:0;display:flex}
+.blade{position:relative;display:flex;height:100%;flex:none;--c1:#888;--c2:#555;--c3:#222}
+.tab{position:relative;width:36px;margin-right:-4px;height:100%;border:0;padding:0;background:none;z-index:2;flex:none}
+.tab::before{content:"";position:absolute;inset:0;border-radius:0 26px 26px 0/0 60px 60px 0;
+  background:linear-gradient(90deg,#121312 0%,#3a3d39 35%,#6f736d 70%,#a9ada6 88%,#e3e6df 96%,#5b5e59 100%);
+  box-shadow:6px 0 14px rgba(0,0,0,.75),inset 0 18px 22px -14px rgba(255,255,255,.35),inset 0 -18px 22px -14px rgba(0,0,0,.6)}
+.blade.after .tab{margin:0 -4px 0 0}
+.blade.after .tab::before{border-radius:26px 0 0 26px/60px 0 0 60px;background:linear-gradient(270deg,#121312 0%,#3a3d39 35%,#6f736d 70%,#a9ada6 88%,#e3e6df 96%,#5b5e59 100%);box-shadow:-6px 0 14px rgba(0,0,0,.75),inset 0 18px 22px -14px rgba(255,255,255,.35)}
+.blade.cur .tab::before{background:linear-gradient(90deg,var(--c3) 0%,color-mix(in srgb,var(--c2) 70%,#000) 45%,color-mix(in srgb,var(--c1) 80%,#fff) 92%,var(--c2) 100%)}
+.tab span{position:absolute;top:58px;left:50%;transform:translateX(-50%);writing-mode:vertical-rl;font-size:15px;letter-spacing:.02em;color:#dfe2dc;text-shadow:0 1px 2px #000;white-space:nowrap}
+.blade.cur .tab span{color:#fff}
+.tab:hover span{color:#fff}
+.panel{width:0;overflow:hidden;height:100%;transition:width .55s cubic-bezier(.22,.9,.25,1);border-radius:0 30px 30px 0/0 46px 46px 0;position:relative;z-index:1}
+.blade.cur .panel{width:var(--pw,1116px);box-shadow:0 0 0 1px rgba(255,255,255,.14) inset,0 20px 50px rgba(0,0,0,.6)}
+.pin{position:relative;width:var(--pw,1116px);height:100%;display:flex;flex-direction:column;padding:22px 34px 0 30px;
+  background:radial-gradient(120% 95% at 32% 12%,var(--c1) 0%,var(--c2) 46%,var(--c3) 100%);text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.pin::after{content:"";position:absolute;left:0;right:0;top:0;height:46%;background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,0));pointer-events:none;border-radius:0 30px 0 0}
+.amb{position:absolute;inset:0;pointer-events:none;overflow:hidden;opacity:.55;mix-blend-mode:screen}
+.amb svg{position:absolute;width:140%;height:140%;left:-10%;top:-20%;animation:drift 38s ease-in-out infinite alternate;animation-delay:calc(var(--t,0) * -1s)}
+.amb .rg{transform-box:view-box;transform-origin:610px 300px;animation:ring 5.5s ease-in-out infinite;animation-delay:calc(var(--t,0) * -1s - var(--d,0s))}
+@keyframes ring{0%,100%{transform:scale(.94);stroke-opacity:.1}50%{transform:scale(1.07);stroke-opacity:.32}}
+.reduce .amb .rg{animation:none}
+.logo3d{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.62}
+@keyframes drift{to{transform:translate(-6%,4%) rotate(6deg) scale(1.06)}}
+.reduce .amb svg{animation:none}
+@media (prefers-reduced-motion:reduce){.amb svg,.amb .rg{animation:none}.panel{transition:none}}
+.phead{position:relative;z-index:1;display:flex;align-items:baseline;justify-content:space-between;gap:16px;height:48px}
+.phead h2{margin:0;font-size:27px;font-weight:400;line-height:1.05}
+.seg{display:flex;gap:4px;font-size:14px}
+.seg button{border:1px solid rgba(255,255,255,.45);background:rgba(0,0,0,.15);border-radius:14px;padding:3px 12px;min-height:30px}
+.seg button[aria-pressed=true]{background:linear-gradient(#fff,#dcdcdc);color:#1d1d1d;text-shadow:none}
+.pbody{position:relative;z-index:1;flex:1;min-height:0;display:grid;grid-template-columns:450px minmax(0,1fr);gap:26px;padding-top:6px}
+.lcol,.rcol{min-height:0;display:flex;flex-direction:column;gap:12px}
+
+/* menu boxes + rows */
+.box{border:1.5px solid rgba(255,255,255,.55);border-radius:6px 22px 22px 6px;background:rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.menu{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.5) transparent;flex:1;min-height:0}
+.row{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:4px 14px 4px 8px;border:0;border-bottom:1px solid rgba(255,255,255,.28);background:none;text-align:left;font-size:17px;border-radius:3px 18px 18px 3px}
+.row:last-child{border-bottom:0}
+.row img,.row .ico{width:28px;height:28px;flex:none;border-radius:4px;object-fit:cover;image-rendering:auto;background:rgba(0,0,0,.25)}
+.row .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .ct{font-size:14px;opacity:.9;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .star{color:#ffd44a;font-size:14px}
+.row.sel{background:linear-gradient(90deg,#fff 0%,rgba(255,255,255,.92) 55%,rgba(255,255,255,.35) 100%);color:#1b1b1b;text-shadow:none;box-shadow:0 0 18px rgba(255,255,255,.55)}
+.row.sel .star{color:#b07800}
+.row:hover:not(.sel){background:rgba(255,255,255,.12)}
+.empty{padding:22px 18px;font-size:16px;opacity:.95}
+
+/* gamer card */
+.card{display:flex;gap:14px;padding:10px 12px}
+.pic{width:76px;height:76px;border-radius:6px;flex:none;border:2px solid rgba(255,255,255,.8);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.card .who{font-size:19px;font-weight:600;margin-bottom:2px}
+.kv{display:grid;grid-template-columns:1fr auto;column-gap:16px;font-size:15px;line-height:1.45}
+.kv b{font-weight:400;text-align:right;font-variant-numeric:tabular-nums}
+
+/* detail pane */
+.gd{display:flex;gap:16px;align-items:center}
+.gtile{width:104px;height:104px;flex:none;border-radius:10px;padding:6px;background:linear-gradient(160deg,rgba(255,255,255,.55),rgba(255,255,255,.08));box-shadow:0 6px 18px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.6)}
+.gtile img{width:100%;height:100%;object-fit:cover;border-radius:6px;display:block;background:#0004}
+.gt{font-size:26px;font-weight:600;line-height:1.1}
+.gby{font-style:italic;opacity:.95}
+.gstat{font-size:15px;margin-top:4px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#7dff5a;box-shadow:0 0 8px #7dff5a;margin-right:6px;vertical-align:1px}
+.dot.off{background:#bbb;box-shadow:none}
+.desc{font-size:16px;line-height:1.45;margin:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{font-size:13px;border:1px solid rgba(255,255,255,.5);border-radius:10px;padding:1px 9px;background:rgba(0,0,0,.12)}
+.srv{display:flex;flex-direction:column;gap:6px;flex:none}
+.sline{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-radius:6px 18px 18px 6px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.22)}
+.sline .sn{flex:1;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sline .sp{font-size:14px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:3px 16px;border-radius:18px;border:0;background:linear-gradient(#fff,#d3d3d3);color:#1b1b1b;text-shadow:none;font-weight:600;font-size:15px;text-decoration:none;box-shadow:0 2px 6px rgba(0,0,0,.35),inset 0 -2px 0 rgba(0,0,0,.12)}
+.pill:hover{background:linear-gradient(#fff,#e9e9e9)}
+.pill.ghost{background:rgba(0,0,0,.2);color:#fff;border:1px solid rgba(255,255,255,.55);text-shadow:0 1px 2px #0008;font-weight:400}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.stat{white-space:pre-wrap;font-size:15px;line-height:1.45;max-height:150px;overflow:auto;padding:10px 12px;border-radius:6px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.25)}
+code{font-family:Consolas,ui-monospace,monospace;font-size:14px;overflow-wrap:anywhere}
+.feat{display:flex;gap:16px;align-items:center;padding:14px}
+.feat .gtile{width:120px;height:120px}
+
+/* tray + hints */
+.tray{position:relative;z-index:1;margin:10px 0 10px;height:42px;display:flex;align-items:center;gap:10px;padding:0 14px 0 4px;border-radius:21px;border:1.5px solid rgba(255,255,255,.55);background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.06));width:76%}
+.tray .disc{width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;background:radial-gradient(circle at 40% 35%,rgba(255,255,255,.7),rgba(255,255,255,.1) 70%);border:1px solid rgba(255,255,255,.6);font-size:14px}
+.tray input{flex:1;background:transparent;border:0;outline:0;font-size:17px;color:#fff;text-shadow:inherit}
+.tray input::placeholder{color:rgba(255,255,255,.8)}
+.tray .tl{flex:1;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;background:none;border:0;padding:0}
+.hints{position:relative;z-index:1;margin:0 -34px 0 -30px;height:62px;display:flex;align-items:center;justify-content:space-between;padding:0 46px 6px 40px;background:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.42));border-top:1px solid rgba(255,255,255,.18)}
+.hints div{display:flex;gap:14px}
+/* hint buttons: BYOND-blue lacquer pills, key in a yellow electron */
+.lb{position:relative;display:inline-flex;align-items:center;gap:9px;height:40px;padding:0 18px 0 6px;border:0;border-radius:999px;color:#fff;font-weight:700;font-size:15.5px;letter-spacing:-.01em;text-decoration:none;cursor:pointer;white-space:nowrap;
+ background:radial-gradient(120% 75% at 50% -12%,rgba(255,255,255,.5),rgba(255,255,255,0) 58%),linear-gradient(180deg,#5d8dff 0%,#2c5fe0 48%,#1536a4 100%);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -3px 4px -1px rgba(160,200,255,.45),inset 0 0 0 1px rgba(255,255,255,.18),0 8px 16px -8px rgba(0,0,0,.75);
+ text-shadow:0 1px 0 rgba(0,0,0,.55);transition:transform .24s cubic-bezier(.3,1.8,.5,1),filter .15s;-webkit-tap-highlight-color:transparent}
+.lb::after{content:"";position:absolute;left:12%;right:12%;top:3px;height:40%;border-radius:999px;background:linear-gradient(rgba(255,255,255,.42),rgba(255,255,255,0));pointer-events:none}
+.lb:hover{filter:brightness(1.1)}.lb:active{transform:scale(.94);transition-duration:.06s}
+.lb:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.lb .orb,.key{min-width:28px;height:28px;padding:0 7px;border-radius:14px;display:inline-grid;place-items:center;font-size:12px;font-weight:800;color:#4d3200;text-shadow:0 1px 0 rgba(255,255,255,.5);
+ background:radial-gradient(circle at 35% 30%,#fff8b8,#ffd21f 50%,#cf9300);box-shadow:0 1px 3px rgba(0,0,0,.45),inset 0 -1px 2px rgba(140,80,0,.45)}
+.key{height:24px;min-width:24px;vertical-align:middle}
+/* the animated BYOND logo as the pointer */
+#cur{position:fixed;left:0;top:0;width:30px;height:40px;margin:-1.5px 0 0 -2px;pointer-events:none;z-index:1000;display:none;will-change:transform;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))}
+#cur svg{width:100%;height:100%;overflow:visible;transform-origin:7% 4%;transition:transform .15s cubic-bezier(.3,1.7,.5,1)}
+#cur.hot svg{transform:scale(1.18)}#cur.down svg{transform:scale(.86)}
+#cur .spin{transform-origin:44px 74px;animation:spin 6s linear infinite}
+html.ccur,html.ccur *{cursor:none!important}html.ccur input{cursor:text!important}
+@media (prefers-reduced-motion:reduce){#cur .spin{animation:none}}
+.hint{display:inline-flex;align-items:center;gap:7px;font-size:16px;background:none;border:0;padding:0;color:#fff}
+
+/* full-width sub screen */
+#sub{position:absolute;left:0;right:0;top:0;bottom:0;border-radius:30px/46px;overflow:hidden;display:none;z-index:20;box-shadow:0 20px 60px #000}
+#stage.subopen #blades{visibility:hidden}
+#sub.on{display:block;animation:subin .35s cubic-bezier(.22,.9,.25,1)}
+#sub .pin{width:100%;height:100%}
+@keyframes subin{from{transform:translateX(40px);opacity:0}}
+
+/* guide */
+#guide{position:absolute;left:0;top:0;bottom:0;width:380px;z-index:40;transform:translateX(calc(-100% - 70px));visibility:hidden;transition:transform .38s cubic-bezier(.22,.9,.25,1),visibility 0s .38s;
+  border-radius:0 34px 34px 0/0 50px 50px 0;padding:22px 28px 0 34px;display:flex;flex-direction:column;gap:12px;
+  background:repeating-linear-gradient(90deg,rgba(255,255,255,.035) 0 1px,rgba(0,0,0,.03) 1px 3px),linear-gradient(160deg,#9fc4ff,#3a6fe0 45%,#0d2470);box-shadow:12px 0 40px #000,inset -3px 0 0 rgba(255,255,255,.35);text-shadow:0 1px 2px #0007}
+#guide.on{transform:none;visibility:visible;transition:transform .38s cubic-bezier(.22,.9,.25,1)}
+#guide .clock{display:flex;justify-content:space-between;align-items:center;font-size:17px}
+#guide .menu{flex:1;min-height:0}
+#guide .row{min-height:34px;font-size:16px}
+.row.gsep{border-top:2px solid rgba(255,255,255,.45)}
+.kbd{margin-left:10px;font-size:12px;opacity:.85;border:1px solid rgba(255,255,255,.5);border-radius:6px;padding:0 5px}
+.row.sel .kbd{border-color:rgba(0,0,0,.35)}
+.row .ico svg,.row svg.ico{width:28px;height:28px;border-radius:4px}
+#guide .big{margin-top:auto;margin-bottom:14px;height:64px;border-radius:12px;border:2px solid rgba(255,255,255,.85);background:linear-gradient(#fff,#d6d6d6);color:#1e1e1e;font-size:28px;font-weight:700;letter-spacing:-.01em;text-shadow:none;display:flex;align-items:center;justify-content:center;gap:12px}
+#guide .big svg{width:36px;height:36px}
+#guide .hints{margin:0 -28px 0 -34px;border-radius:0 0 34px 0}
+#scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:35;opacity:0;pointer-events:none;transition:opacity .3s}
+#scrim.on{opacity:1;pointer-events:auto}
+
+#winctl{position:fixed;top:12px;right:14px;z-index:99;display:flex;gap:8px;opacity:0;pointer-events:none;transform:translateY(-6px);transition:opacity .2s,transform .2s}
+#winctl.show,#winctl:focus-within{opacity:1;pointer-events:auto;transform:none}
+#winctl[hidden]{display:none}
+:root:not(.isfs):not(.frameless) #winctl{display:none}
+#winctl button{width:40px;height:40px;border-radius:50%;border:1px solid #9da19a;background:linear-gradient(#3d403c,#151615);color:#fff;font-size:18px;cursor:pointer;transition:background .15s,transform .15s,box-shadow .15s;-webkit-app-region:no-drag;app-region:no-drag}
+#winctl button:hover,#winctl button:focus-visible{background:linear-gradient(#5d8dff,#1d48c4);border-color:#cfe0ff;box-shadow:0 0 14px rgba(90,150,255,.7);transform:scale(1.08)}
+#winctl #wquit:hover,#winctl #wquit:focus-visible{background:linear-gradient(#ff6a5c,#b3170c);border-color:#ffd0cc;box-shadow:0 0 14px rgba(255,80,60,.7)}
+#winctl button:active{transform:scale(.94)}
+/* toast */
+#toast{position:absolute;left:50%;bottom:16px;transform:translate(-50%,140%);z-index:60;display:flex;align-items:center;gap:12px;padding:8px 22px 8px 8px;border-radius:30px;
+  background:linear-gradient(180deg,#3d403c,#151615);border:1.5px solid #9da19a;box-shadow:0 8px 30px #000;font-size:16px;transition:transform .35s cubic-bezier(.22,.9,.25,1);max-width:80%}
+#toast.on{transform:translate(-50%,0)}
+#toast i{width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;font-style:normal;background:radial-gradient(circle at 40% 35%,#fff8,#0000 60%),#3c8d16;font-weight:700}
+
+/* boot */
+#boot{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:radial-gradient(60% 60% at 50% 45%,#16337f,#030818 75%);transition:opacity .7s}
+#boot.out{opacity:0;pointer-events:none}
+#boot .wrap{display:flex;flex-direction:column;align-items:center;gap:18px}
+#boot svg{width:min(46vmin,300px);height:auto;overflow:visible;filter:drop-shadow(0 0 30px rgba(80,140,255,.55))}
+#boot .disc{transform-origin:100px 100px;transform:scale(0);animation:pop .7s cubic-bezier(.2,1.5,.4,1) .15s forwards}
+#boot .orb{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .7s ease-out forwards}
+#boot .o2{animation-delay:.75s}#boot .o3{animation-delay:.95s}#boot .o1{animation-delay:.55s}
+#boot .spin{transform-origin:100px 100px;animation:spin 9s linear infinite}
+#boot .e{opacity:0;animation:fade .3s ease-out 1.25s forwards}
+#boot .globe{transform-origin:100px 100px;transform:scale(0);animation:pop .55s cubic-bezier(.2,1.6,.4,1) 1.05s forwards}
+#boot .shine{transform-origin:100px 100px;animation:shine 1.2s ease-in-out 1.5s both}
+#boot .word{font-size:64px;font-weight:700;letter-spacing:.02em;line-height:1;color:#fff;text-shadow:0 2px 20px #3a6fe0;opacity:0;transform:translateY(16px);animation:rise .6s ease-out 1.5s forwards}
+#boot .tag{font-size:17px;color:#a9c4ff;opacity:0;animation:fade .6s ease-out 1.8s forwards}
+@keyframes pop{to{transform:scale(1)}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes fade{to{opacity:1}}
+@keyframes rise{to{opacity:1;transform:none}}
+@keyframes shine{from{opacity:0;transform:rotate(-40deg)}50%{opacity:.7}to{opacity:0;transform:rotate(40deg)}}
+@media (prefers-reduced-motion:reduce){#boot *{animation-duration:.01s!important;animation-delay:0s!important}}
+
+/* profile pictures */
+.picbtn{border:0;padding:0;background:none;border-radius:8px;flex:none;position:relative}
+.picbtn::after{content:"✎";position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;background:linear-gradient(#fff,#d6d6d6);color:#1d1d1d;text-shadow:none;opacity:0;transition:opacity .15s}
+.picbtn:hover::after,.picbtn:focus-visible::after{opacity:1}
+img.pic{object-fit:cover;display:block;background:#0003}
+.picgrid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:8px}
+.pt{aspect-ratio:1;border:2px solid rgba(255,255,255,.35);border-radius:8px;padding:0;background:none;overflow:hidden;transition:transform .15s}
+.pt svg{width:100%;height:100%;display:block}
+.pt:hover{transform:scale(1.08)}.pt.on{border-color:#ffd21f;box-shadow:0 0 0 2px #ffd21f,0 0 14px rgba(255,210,31,.6)}
+.compact .picgrid{grid-template-columns:repeat(5,minmax(0,1fr))}
+/* offline gate */
+#offline{position:fixed;inset:0;z-index:98;display:none;place-items:center;background:radial-gradient(60% 60% at 50% 45%,#16337f,#030818 75%);text-align:center;padding:24px}
+#offline.on{display:grid}
+#offline .ob{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:520px}
+#offline img{width:120px;height:120px;filter:grayscale(.6) brightness(.8) drop-shadow(0 0 24px rgba(80,140,255,.4));animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(.94);opacity:.7}}
+#offline h2{margin:6px 0 0;font-size:30px;font-weight:600}
+#offline p{margin:0;font-size:17px;color:#bcd0ff}
+#offline small{color:#8fa6d8;font-size:14px}
+/* compact (narrow) */
+.compact #viewport{display:block;overflow-y:auto;position:fixed}
+.compact #stage{position:relative;width:100%;height:auto;transform:none!important;padding:10px 8px 80px}
+.compact #blades{position:static;flex-direction:column;height:auto;gap:4px}
+.compact .blade{flex-direction:column;height:auto}
+.compact .tab,.compact .blade.after .tab{width:100%;height:44px;margin:0}
+.compact .tab::before,.compact .blade.after .tab::before{border-radius:14px;background:linear-gradient(180deg,#a9ada6,#4b4e4a 55%,#1b1c1b)}
+.compact .blade.cur .tab::before{background:linear-gradient(180deg,var(--c1),var(--c2))}
+.compact .tab span{writing-mode:horizontal-tb;top:50%;left:16px;transform:translateY(-50%);font-size:17px}
+.compact .panel{width:100%!important;border-radius:0 0 18px 18px;display:none}
+.compact .blade.cur .panel{display:block}
+.compact .pin{width:100%;height:auto;padding:14px 14px 0}
+.compact .pbody{grid-template-columns:minmax(0,1fr)}
+.compact .menu{max-height:330px}
+.compact .tray{width:100%}
+.compact .hints{margin:0 -14px;padding:0 14px 6px;height:auto;min-height:54px;flex-wrap:wrap;gap:6px}
+.compact .hints div{gap:12px}
+.compact #sub{position:fixed;inset:8px;height:auto;overflow-y:auto}
+.compact #sub .pin{height:auto;min-height:100%}
+.compact #guide{position:fixed;top:0;bottom:0;width:min(380px,92vw)}
+.compact .gt{font-size:22px}
+</style>
+</head>
+<body>
+<div id="boot" aria-hidden="true"><div class="wrap"><svg viewBox="0 0 200 200" aria-hidden="true"><defs>
+<radialGradient id="bb" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#6f9dff"/><stop offset=".55" stop-color="#2f5fe0"/><stop offset="1" stop-color="#1733a8"/></radialGradient>
+<linearGradient id="br" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#b9c0cc"/><stop offset="1" stop-color="#eef1f6"/></linearGradient>
+<radialGradient id="be" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff7a8"/><stop offset=".5" stop-color="#ffd21f"/><stop offset="1" stop-color="#d69a00"/></radialGradient>
+<clipPath id="bg"><circle cx="100" cy="100" r="21"/></clipPath>
+<linearGradient id="bs" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<clipPath id="bc"><circle cx="100" cy="100" r="88"/></clipPath>
+<path id="op" pathLength="1" d="M -80 0 A 80 26 0 1 0 80 0 A 80 26 0 1 0 -80 0"/><path id="op2" d="M 80 0 A 80 26 0 1 0 -80 0 A 80 26 0 1 0 80 0"/><path id="op3" d="M 0 26 A 80 26 0 0 0 80 0 A 80 26 0 0 0 -80 0 A 80 26 0 0 0 0 26"/></defs>
+<g class="disc"><circle cx="100" cy="100" r="97" fill="url(#br)"/><circle cx="100" cy="100" r="89" fill="url(#bb)"/></g>
+<g class="spin">
+<g transform="translate(100 100) rotate(90)"><use href="#op" class="orb o1" fill="none" stroke="#e9efff" stroke-width="7" opacity=".9"/><circle class="e" r="10" fill="url(#be)" stroke="#a87600" stroke-width="1.5"><animateMotion dur="3.2s" repeatCount="indefinite" begin="1.25s"><mpath href="#op"/></animateMotion></circle></g>
+<g transform="translate(100 100) rotate(30)"><use href="#op" class="orb o2" fill="none" stroke="#e9efff" stroke-width="7" opacity=".9"/><circle class="e" r="10" fill="url(#be)" stroke="#a87600" stroke-width="1.5"><animateMotion dur="3.6s" repeatCount="indefinite" begin="1.35s"><mpath href="#op2"/></animateMotion></circle></g>
+<g transform="translate(100 100) rotate(-30)"><use href="#op" class="orb o3" fill="none" stroke="#e9efff" stroke-width="7" opacity=".9"/><circle class="e" r="10" fill="url(#be)" stroke="#a87600" stroke-width="1.5"><animateMotion dur="4s" repeatCount="indefinite" begin="1.45s"><mpath href="#op3"/></animateMotion></circle></g>
+</g>
+<g class="globe"><circle cx="100" cy="100" r="24" fill="#fff"/><image href="icon.png" x="12" y="12" width="176" height="176" clip-path="url(#bg)"/></g>
+<g clip-path="url(#bc)"><rect class="shine" x="40" y="-40" width="40" height="280" fill="url(#bs)"/></g>
+</svg><div class="word">BYOND</div><div class="tag">blades dashboard</div></div></div>
+<div id="cur" aria-hidden="true"><svg viewBox="0 0 120 160"><defs>
+<linearGradient id="cb" x1="0" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#7aa6ff"/><stop offset=".5" stop-color="#2f5fe0"/><stop offset="1" stop-color="#1531a0"/></linearGradient>
+<linearGradient id="cr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#b3bac7"/><stop offset="1" stop-color="#eef1f6"/></linearGradient>
+<radialGradient id="ce" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#fff7a8"/><stop offset=".5" stop-color="#ffd21f"/><stop offset="1" stop-color="#d69a00"/></radialGradient>
+<clipPath id="ca"><path d="M8 6 L8 134 L40 106 L60 152 L82 142 L62 97 L106 97 Z"/></clipPath><clipPath id="cg"><circle cx="44" cy="74" r="12"/></clipPath>
+<path id="cq0" d="M -46 0 A 46 15 0 1 0 46 0 A 46 15 0 1 0 -46 0"/><path id="cq1" d="M 46 0 A 46 15 0 1 0 -46 0 A 46 15 0 1 0 46 0"/><path id="cq2" d="M 0 15 A 46 15 0 0 0 46 0 A 46 15 0 0 0 -46 0 A 46 15 0 0 0 0 15"/></defs>
+<path d="M8 6 L8 134 L40 106 L60 152 L82 142 L62 97 L106 97 Z" fill="url(#cb)"/>
+<g clip-path="url(#ca)"><ellipse cx="34" cy="40" rx="40" ry="26" fill="#fff" opacity=".18"/><g class="spin"><g transform="translate(44 74) rotate(90)"><use href="#cq0" fill="none" stroke="#eef3ff" stroke-width="5.5"/><circle r="8" fill="url(#ce)" stroke="#a87600" stroke-width="1.4"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#cq0"/></animateMotion></circle></g><g transform="translate(44 74) rotate(30)"><use href="#cq0" fill="none" stroke="#eef3ff" stroke-width="5.5"/><circle r="8" fill="url(#ce)" stroke="#a87600" stroke-width="1.4"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#cq1"/></animateMotion></circle></g><g transform="translate(44 74) rotate(-30)"><use href="#cq0" fill="none" stroke="#eef3ff" stroke-width="5.5"/><circle r="8" fill="url(#ce)" stroke="#a87600" stroke-width="1.4"><animateMotion dur="3s" repeatCount="indefinite"><mpath href="#cq2"/></animateMotion></circle></g></g>
+<circle cx="44" cy="74" r="14" fill="#fff"/><image href="icon.png" x="-16" y="14" width="120" height="120" clip-path="url(#cg)"/></g>
+<path d="M8 6 L8 134 L40 106 L60 152 L82 142 L62 97 L106 97 Z" fill="none" stroke="#0b1640" stroke-width="10" stroke-linejoin="round" opacity=".85"/>
+<path d="M8 6 L8 134 L40 106 L60 152 L82 142 L62 97 L106 97 Z" fill="none" stroke="url(#cr)" stroke-width="5.5" stroke-linejoin="round"/></svg></div>
+<div id="offline" role="alertdialog" aria-modal="true" aria-labelledby="offt"><div class="ob"><img src="icon.png" alt=""><h2 id="offt">No internet connection</h2><p>BYOND Blades needs to be online to load games, servers and the dashboard. Reconnect and it picks up right where you left off.</p><button class="lb" id="offretry"><span class="orb">↻</span><span>Try again</span></button><small id="offstat">Checking again every few seconds…</small></div></div>
+<div id="winctl" hidden><button type="button" id="wmin" aria-label="Minimize" title="Minimize">–</button><button type="button" id="wquit" aria-label="Close" title="Close">✕</button></div>
+<div id="viewport">
+  <div id="stage">
+    <div id="blades" role="tablist" aria-label="Dashboard areas"></div>
+    <section id="sub" aria-live="polite"></section>
+    <div id="scrim"></div>
+    <aside id="guide" aria-label="Guide"></aside>
+    <div id="toast" role="status"><i>✓</i><span></span></div>
+  </div>
+</div>
+<script>
+{
+/* ---------- data + state ---------- */
+const BLADES=[
+ {id:'spotlight',label:'spotlight',title:'Spotlight',c:['#7fb4ff','#2e6ae6','#0b2370']},
+ {id:'favorites',label:'favorites',title:'Favorites',c:['#8cc2ff','#2f72ea','#0a2a78']},
+ {id:'games',label:'games',title:'Games',c:['#78a8ff','#2b5fdc','#0a1f66']},
+ {id:'live',label:'live servers',title:'Live Servers',c:['#86c8ff','#2a78e4','#08286e']},
+ {id:'system',label:'system',title:'System',c:['#7d9fff','#2d55d4','#0b1b5e']},
+];
+const KEYC={enter:'#46a51c',esc:'#c9281f',f:'#d9a313',g:'#2a74cf',s:'#6b6f6a'};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Number(n||0).toLocaleString();
+let GAMES=[],FETCHED='',LIVE_AT='';
+const store={get(k,d){try{const v=localStorage.getItem('blades.'+k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem('blades.'+k,JSON.stringify(v))}catch{}}};
+const S={blade:1,sel:{spotlight:0,favorites:0,games:0,live:0,system:0},sort:'popular',q:'',spot:0,sub:null,guide:false,gsel:0,
+  favs:new Set(store.get('favs',['Lizard_Sphere_Z.DragonUniverse'])),key:store.get('key','Guest'),
+  sound:store.get('sound',true),pic:store.get('pic',''),motion:store.get('motion',true),friends:store.get('friends',[]),fsel:0,fq:'',prompt:null};
+let D=null,DB=null,PREF=null,full='unknown';
+/* Standalone app (Electron): window.bladesHost replaces the artifact desktop API */
+const HOST=window.bladesHost||null;
+const HOST_DESKTOP=HOST&&{fs:{},
+ childProcess:{exec:(cmd,o)=>HOST.exec(cmd,o?.timeout||20000)},
+ os:{platform:async()=>HOST.platform},
+ permissions:{state:async n=>n?'granted':{'full-access':'granted',overlay:'granted',shortcuts:'unavailable',notifications:'unavailable','menu-bar':'unavailable'},request:async()=>({'full-access':'granted',overlay:'granted'}),manage:async()=>{}},
+ window:{setOptions:async()=>({applied:'now',reloading:false,options:{frame:false}}),getOptions:async()=>({options:{},applied:{}}),getBounds:async()=>({x:0,y:0,width:innerWidth,height:innerHeight}),setBounds:async()=>{},place:async()=>({width:innerWidth,height:innerHeight}),show:async()=>{},hide:()=>HOST.minimize()},
+ screen:{getAllDisplays:async()=>[]},app:{dock:{setIcon:async()=>({written:false})}}};
+const fsOn=()=>HOST?!!HOST.isFS():!!document.fullscreenElement;
+const use=n=>{if(HOST)return Promise.resolve(n==='desktop'?HOST_DESKTOP:null);try{return window.claude?.use?window.claude.use(n):Promise.resolve(null)}catch{return Promise.resolve(null)}};
+
+/* ---------- sound ---------- */
+let AC=null;
+function sfx(kind){if(!S.sound)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const t=AC.currentTime;
+ if(kind==='swoosh'){const n=AC.sampleRate*.35,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);
+  const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=b;f.type='bandpass';f.Q.value=1.2;f.frequency.setValueAtTime(400,t);f.frequency.exponentialRampToValueAtTime(2600,t+.3);g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+.34);s.connect(f).connect(g).connect(AC.destination);s.start(t)}
+ else{const o=AC.createOscillator(),g=AC.createGain();o.type='sine';const f0=kind==='back'?660:kind==='ok'?990:1320;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(kind==='back'?440:f0*1.5,t+.07);g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g).connect(AC.destination);o.start(t);o.stop(t+.13)}
+}catch{}}
+
+/* ---------- helpers ---------- */
+function avatar(key){let h=2166136261;for(const c of key)h=Math.imul(h^c.charCodeAt(0),16777619)>>>0;const hue=h%360;let r='';
+ for(let y=0;y<5;y++)for(let x=0;x<3;x++){if((h>>(y*3+x))&1){r+=`<rect x="${x*12+6}" y="${y*12+6}" width="12" height="12"/>`;if(x<2)r+=`<rect x="${(4-x)*12+6}" y="${y*12+6}" width="12" height="12"/>`}}
+ return `<svg class="pic" viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="av${hue}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 62%)"/><stop offset="1" stop-color="hsl(${hue} 70% 30%)"/></linearGradient></defs><rect width="72" height="72" fill="url(#av${hue})"/><g fill="hsl(${(hue+180)%360} 90% 88%)">${r}</g><rect width="72" height="36" fill="#fff" opacity=".14"/></svg>`}
+const keyHint=(k,label,col,act)=>`<button class="lb" data-act="${act||''}"><span class="orb">${k}</span><span>${label}</span></button>`;
+const hintsBar=(l,r)=>`<div class="hints"><div>${l.join('')}</div><div>${r.join('')}</div></div>`;
+const AMB=`<div class="amb"><svg viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true"><defs><radialGradient id="ag"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+ <ellipse cx="300" cy="140" rx="380" ry="150" fill="url(#ag)"/><ellipse cx="780" cy="560" rx="300" ry="120" fill="url(#ag)" opacity=".5"/>
+ <g fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="3">${[60,110,160,210,260,310].map((r,i)=>`<circle class="rg" cx="610" cy="300" r="${r}" style="--d:${(i*0.55).toFixed(2)}s"/>`).join('')}</g>
+ <path d="M-50 520 C 200 380 420 640 700 470 S 1050 380 1100 420" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="40" stroke-linecap="round"/></svg></div>`;
+const gameById=id=>GAMES.find(g=>g.id===id);
+const ns=g=>g.nservers||g.worlds.length;
+const serverName=w=>(w.status||'').split('\n')[0].trim()||'Unnamed server';
+const validUrl=u=>/^byond:\/\/[A-Za-z0-9._:-]+$/.test(u||'');
+const hubLink=g=>'https://www.byond.com/games/'+g.path;
+
+/* ---------- lists per blade ---------- */
+function gamesList(){let l=GAMES.slice();const q=S.q.trim().toLowerCase();
+ if(q)l=l.filter(g=>(g.title+' '+g.author+' '+g.tags.join(' ')).toLowerCase().includes(q));
+ if(S.sort==='online')l.sort((a,b)=>b.online-a.online||a.rank-b.rank);else if(S.sort==='az')l.sort((a,b)=>a.title.localeCompare(b.title));else l.sort((a,b)=>a.rank-b.rank);return l}
+const favList=()=>GAMES.filter(g=>S.favs.has(g.id)).sort((a,b)=>b.online-a.online||a.title.localeCompare(b.title));
+const liveList=()=>GAMES.flatMap(g=>g.worlds.map(w=>({g,w}))).sort((a,b)=>b.w.players-a.w.players);
+const spotList=()=>GAMES.slice().sort((a,b)=>b.online-a.online).slice(0,5);
+const SYS=[
+ {id:'key',name:'BYOND key',ico:'👤'},{id:'pic',name:'Profile picture',ico:'◉'},{id:'fs',name:'Fullscreen',ico:'▣'},{id:'sound',name:'Sound effects',ico:'♪'},
+ {id:'motion',name:'Ambient motion',ico:'≈'},{id:'refresh',name:'Refresh server data',ico:'⟳'},{id:'app',name:'Desktop app',ico:'⬒'},{id:'about',name:'About',ico:'ⓘ'}];
+function itemsFor(b){return b==='games'?gamesList():b==='favorites'?favList():b==='live'?liveList():b==='system'?SYS:['join','fav','more','next']}
+function clampSel(b){const n=itemsFor(b).length;S.sel[b]=Math.max(0,Math.min(S.sel[b],n-1))}
+
+/* ---------- renderers ---------- */
+function gameRow(g,i,sel){return `<button class="row${sel?' sel':''}" data-i="${i}" role="option" aria-selected="${sel}">${g.icon?`<img src="${g.icon}" alt="">`:'<span class="ico"></span>'}<span class="nm">${esc(g.title)}</span>${S.favs.has(g.id)?'<span class="star" aria-label="favorite">★</span>':''}<span class="ct">${g.online?`<span class="dot"></span>${fmt(g.online)}`:'<span class="dot off"></span>offline'}</span></button>`}
+function servers(g,n){const ws=g.worlds.slice(0,n);if(!ws.length)return `<div class="sline"><span class="sn">No servers are up right now.</span></div>`;
+ return ws.map((w,i)=>`<div class="sline"><span class="sn" title="${esc(serverName(w))}">${esc(serverName(w))}</span><span class="sp">${fmt(w.players)} on</span><a class="pill" href="${validUrl(w.url)?esc(w.url):'#'}" data-join="${esc(g.id)}|${i}">Join</a></div>`).join('')}
+function gameDetail(g,nsrv=4){if(!g)return `<div class="empty">Pick a game on the left.</div>`;
+ const desc=g.long&&g.long.length>g.short.length?g.long:g.short;
+ return `<div class="gd"><div class="gtile">${g.icon?`<img src="${g.icon}" alt="">`:''}</div><div><div class="gt">${esc(g.title)}</div><div class="gby">by ${esc(g.author)}</div>
+ <div class="gstat">${g.online?`<span class="dot"></span>${fmt(g.online)} playing now`:'<span class="dot off"></span>No one on'} · ${fmt(ns(g))} server${ns(g)===1?'':'s'} · ${fmt(g.fans)} fans</div></div></div>
+ <p class="desc">${esc(desc)}</p>${g.tags.length?`<div class="chips">${g.tags.slice(0,6).map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:''}
+ <div class="srv">${servers(g,nsrv)}</div>
+ <div class="btns"><button class="pill ghost" data-act="fav" data-id="${esc(g.id)}">${S.favs.has(g.id)?'★ Remove favorite':'☆ Add to favorites'}</button><button class="pill ghost" data-act="open" data-id="${esc(g.id)}">All servers</button><a class="pill ghost" href="${esc(hubLink(g))}" target="_blank" rel="noopener">Hub page ↗</a></div>`}
+
+function blade(b){const B=BLADES[b],id=B.id;clampSel(id);const sel=S.sel[id];let head='',L='',R='',tray='',hl=[keyHint('Esc','Back','#c9281f','back'),keyHint('G','Guide',KEYC.g,'guide')],hr=[keyHint('F','Favorite',KEYC.f,'fav'),keyHint('↵','Select',KEYC.enter,'enter')];
+ if(id==='games'){const l=gamesList();
+  head=`<div class="seg" role="group" aria-label="Sort">${[['popular','Popular'],['online','Playing now'],['az','A–Z']].map(([k,n])=>`<button data-sort="${k}" aria-pressed="${S.sort===k}">${n}</button>`).join('')}</div>`;
+  L=`<div class="box menu" role="listbox" aria-label="Games">${l.length?l.map((g,i)=>gameRow(g,i,i===sel)).join(''):`<div class="empty">No games match “${esc(S.q)}”.</div>`}</div>`;
+  R=gameDetail(l[sel]);tray=`<span class="disc" aria-hidden="true">⌕</span><input id="q" placeholder="Search games, authors, tags…  ( / )" value="${esc(S.q)}" aria-label="Search games">`;
+  hl.push(keyHint('S','Sort',KEYC.s,'sort'))}
+ else if(id==='favorites'){const l=favList(),on=l.reduce((a,g)=>a+g.online,0);
+  L=`<div class="box card"><button class="picbtn" data-act="editpic" aria-label="Change profile picture">${myPic()}</button><div style="flex:1"><div class="who">${esc(S.key)}</div><div class="kv"><span>Favorites</span><b>${l.length}</b><span>Playing in them now</span><b>${fmt(on)}</b><span>Servers up</span><b>${l.reduce((a,g)=>a+ns(g),0)}</b></div></div></div>
+   <div class="box menu" role="listbox" aria-label="Favorite games">${l.length?l.map((g,i)=>gameRow(g,i,i===sel)).join(''):`<div class="empty">No favorites yet. Open the <b>games</b> blade and press <span class="key" style="--k:${KEYC.f}">F</span> on anything you play.</div>`}</div>`;
+  R=l.length?gameDetail(l[sel]):`<div class="empty">Favorites live here, apart from everything else, so the games you actually play are one blade away.</div>`;
+  const best=l.flatMap(g=>g.worlds.map(w=>({g,w}))).sort((a,b)=>b.w.players-a.w.players)[0];
+  tray=best?`<span class="disc">▶</span><button class="tl" data-act="quick">Quick join: ${esc(serverName(best.w))} (${esc(best.g.title)})</button>`:`<span class="disc">☆</span><span class="tl">Nothing to quick-join yet</span>`}
+ else if(id==='live'){const l=liveList(),cur=l[sel];
+  head=`<span style="font-size:15px">${fmt(l.length)} servers · ${fmt(l.reduce((a,x)=>a+x.w.players,0))} players</span>`;
+  L=`<div class="box menu" role="listbox" aria-label="Live servers">${l.map((x,i)=>`<button class="row${i===sel?' sel':''}" data-i="${i}" role="option" aria-selected="${i===sel}">${x.g.icon?`<img src="${x.g.icon}" alt="">`:'<span class="ico"></span>'}<span class="nm">${esc(serverName(x.w))}</span><span class="ct">${fmt(x.w.players)}</span></button>`).join('')}</div>`;
+  R=cur?`<div class="gd"><div class="gtile" style="width:72px;height:72px">${cur.g.icon?`<img src="${cur.g.icon}" alt="">`:''}</div><div><div class="gt" style="font-size:22px">${esc(serverName(cur.w))}</div><div class="gby">${esc(cur.g.title)} · BYOND ${esc(cur.w.version)}</div><div class="gstat"><span class="dot"></span>${fmt(cur.w.players)} player${cur.w.players===1?'':'s'} on</div></div></div>
+   <div class="stat">${esc(cur.w.status)}</div><div>Address <code>${esc(cur.w.url)}</code></div>
+   <div class="btns"><a class="pill" href="${validUrl(cur.w.url)?esc(cur.w.url):'#'}" data-join="${esc(cur.g.id)}|${cur.g.worlds.indexOf(cur.w)}">Join server</a><button class="pill ghost" data-act="copy" data-url="${esc(cur.w.url)}">Copy address</button><button class="pill ghost" data-act="fav" data-id="${esc(cur.g.id)}">${S.favs.has(cur.g.id)?'★ Favorited':'☆ Favorite game'}</button></div>`:'<div class="empty">No servers are up.</div>';
+  tray=`<span class="disc">⟳</span><button class="tl" data-act="refresh">${LIVE_AT?'Live data · updated '+esc(LIVE_AT):'Snapshot from '+esc(FETCHED)+' · refresh in the desktop app'}</button>`}
+ else if(id==='system'){const it=SYS[sel];
+  L=`<div class="box menu" role="listbox" aria-label="Settings">${SYS.map((s,i)=>`<button class="row${i===sel?' sel':''}" data-i="${i}" role="option" aria-selected="${i===sel}"><span class="ico" style="display:grid;place-items:center;font-size:16px;background:none">${s.ico}</span><span class="nm">${s.name}</span><span class="ct">${sysVal(s.id)}</span></button>`).join('')}</div>`;
+  R=sysDetail(it.id);tray=`<span class="disc">⌂</span><span class="tl">${D?.fs?'Running as a desktop app':'Running in the browser'} · F11 toggles fullscreen anywhere</span>`;hr=[keyHint('↵','Change',KEYC.enter,'enter')]}
+ else {const l=spotList(),g=l[S.spot%l.length],acts=[['join','▶','Join the busiest server'],['fav',S.favs.has(g?.id)?'★':'☆',S.favs.has(g?.id)?'Remove from favorites':'Add to favorites'],['more','≡','See every server'],['next','»','Next in the spotlight']];
+  head=`<span style="font-size:15px">${S.spot%l.length+1} of ${l.length} busiest right now</span>`;
+  L=g?`<div class="box feat"><div class="gtile">${g.icon?`<img src="${g.icon}" alt="">`:''}</div><div><div style="font-size:14px;opacity:.95">Most played right now</div><div class="gt">${esc(g.title)}</div><div class="gstat"><span class="dot"></span>${fmt(g.online)} playing · ${fmt(ns(g))} servers</div></div></div>
+   <div class="box menu" role="listbox" aria-label="Spotlight actions">${acts.map(([k,ic,n],i)=>`<button class="row${i===sel?' sel':''}" data-i="${i}" role="option" aria-selected="${i===sel}"><span class="ico" style="display:grid;place-items:center;background:none;font-size:18px">${ic}</span><span class="nm">${n}</span></button>`).join('')}</div>`:'';
+  R=g?gameDetail(g,3):'';tray=`<span class="disc">✦</span><span class="tl">${fmt(GAMES.reduce((a,g)=>a+g.online,0))} people are playing BYOND games in this list</span>`}
+ return `<div class="pin">${AMB}<div class="phead"><h2>${B.title}</h2>${head}</div><div class="pbody"><div class="lcol">${L}</div><div class="rcol">${R}</div></div><div class="tray">${tray}</div>${hintsBar(hl,hr)}</div>`}
+
+function sysVal(id){return id==='pic'?(S.pic?.startsWith('up:')?'Custom':S.pic?.startsWith('id:')?PRESETS[+S.pic.slice(3)]?.n||'':'Pattern'):id==='key'?esc(S.key):id==='fs'?(fsOn()?'On':'Off'):id==='sound'?(S.sound?'On':'Off'):id==='motion'?(S.motion?'On':'Off'):id==='refresh'?(LIVE_AT?'Live':'Snapshot'):id==='app'?(D?.fs?'Installed':''):''}
+function sysDetail(id){
+ if(id==='pic')return `<div class="gd">${myPic()}<div><div style="font-size:19px;font-weight:600">Profile picture</div><div>${S.pic?.startsWith('up:')?'Your upload':S.pic?.startsWith('id:')?esc(PRESETS[+S.pic.slice(3)]?.n||''):'Pattern from your key'}</div></div></div>
+ <div class="picgrid" role="listbox" aria-label="Default pictures">${PRESETS.map((x,i)=>`<button class="pt${S.pic==='id:'+i?' on':''}" data-pic="id:${i}" title="${x.n}" aria-label="${x.n}" aria-selected="${S.pic==='id:'+i}">${presetSvg(i)}</button>`).join('')}</div>
+ <div class="btns"><label class="pill" for="picup" tabindex="0">Upload image…</label><input id="picup" type="file" accept="image/*" hidden><button class="pill ghost" data-pic="">Use key pattern</button></div>`;const cur=(v,t)=>`<div><div style="font-size:19px;font-weight:600">Current setting</div><div>${v}</div></div><p class="desc" style="max-height:none">${t}</p>`;
+ if(id==='key')return cur(esc(S.key),'Your BYOND key shows on the gamer card in Favorites and in the Guide. It never leaves this dashboard.')+`<form id="kf" class="btns"><input id="ki" maxlength="30" value="${esc(S.key)}" aria-label="BYOND key" style="flex:1;min-height:40px;border-radius:20px;border:1.5px solid #fffa;background:#0003;padding:0 16px;font-size:16px"><button class="pill">Save</button></form>`;
+ if(id==='fs')return cur(fsOn()?'On':'Off','The desktop app always opens fullscreen. F11 or Alt+Enter toggles it from anywhere; Esc also leaves fullscreen. In the app, the – and ✕ buttons in the top-right corner minimize and close it.')+`<div class="btns"><button class="pill" data-act="fs">Toggle fullscreen</button></div>`;
+ if(id==='sound')return cur(S.sound?'On':'Off','The blade whoosh and the select blips.')+`<div class="btns"><button class="pill" data-act="enter">Turn ${S.sound?'off':'on'}</button></div>`;
+ if(id==='motion')return cur(S.motion?'On':'Off','The slow drifting ripples behind each blade.')+`<div class="btns"><button class="pill" data-act="enter">Turn ${S.motion?'off':'on'}</button></div>`;
+ if(id==='refresh')return cur(LIVE_AT?'Live · updated '+esc(LIVE_AT):'Snapshot from '+esc(FETCHED),D?.childProcess?'Pull current server lists and player counts straight from the BYOND hub.':'The browser view runs on a snapshot of the hub. Install the desktop app and it pulls live server lists and player counts itself, and Join launches Dream Seeker directly.')+(D?.childProcess?`<div class="btns"><button class="pill" data-act="refresh">Refresh now</button></div>`:'');
+ if(id==='app'&&HOST)return cur('Standalone app','You’re running BYOND Blades as its own Windows app: it opens fullscreen, Join hands servers straight to Dream Seeker, and server data refreshes live every two minutes.');
+ if(id==='app')return cur(D?.fs?'Installed — you are in it':'Not installed','Install BYOND Blades as its own app with its own window and icon. In the app, Join opens Dream Seeker directly and server data refreshes live.')+(D?.fs?'':`<div class="btns"><button class="pill" data-act="install">${full==='installed'?'Open the app':'Install as app'}</button></div>`)+(full==='unavailable'&&!D?.fs?'<p class="desc">Install is offered from the Claude desktop app.</p>':'');
+ return cur('BYOND Blades','A dashboard for the BYOND hub in the style of a 2006 console menu. Game data comes from byond.com’s public hub listing; favorites are saved to your account here. Not affiliated with BYOND.')}
+
+function renderBlades(){const wrap=$('#blades');
+ wrap.innerHTML=BLADES.map((B,i)=>`<div class="blade" data-b="${i}" style="--c1:${B.c[0]};--c2:${B.c[1]};--c3:${B.c[2]}"><button class="tab" role="tab" data-tab="${i}" aria-label="${B.title}"><span>${B.label}</span></button><div class="panel" data-panel="${i}"></div></div>`).join('');
+ layout()}
+function layout(){document.querySelectorAll('.blade').forEach((el,i)=>{el.classList.toggle('cur',i===S.blade);el.classList.toggle('after',i>S.blade);el.style.zIndex=i<=S.blade?i+1:20-i;el.querySelector('.tab').setAttribute('aria-selected',i===S.blade)});render()}
+function render(){const p=document.querySelector(`[data-panel="${S.blade}"]`);if(!p)return;document.documentElement.style.setProperty('--t',(performance.now()/1000).toFixed(2));
+ const qf=document.activeElement?.id==='q',pos=qf?document.activeElement.selectionStart:0;
+ p.innerHTML=blade(S.blade);document.querySelectorAll('.panel').forEach((x,i)=>{if(i!==S.blade)x.innerHTML=''});
+ keep(p);
+ if(qf){const q=$('#q');q.focus();q.setSelectionRange(pos,pos)}
+ if(S.sub)renderSub();if(S.guide)renderGuide();attach3D()}
+
+function keep(root){const r=root.querySelector('.row.sel'),m=r?.closest('.menu');if(!m)return;const top=r.offsetTop-m.offsetTop,bot=top+r.offsetHeight;if(top<m.scrollTop)m.scrollTop=top;else if(bot>m.scrollTop+m.clientHeight)m.scrollTop=bot-m.clientHeight}
+/* sub screen: every server for one game */
+function renderSub(){if(S.sub==='@friends'){renderFriends();return}const g=gameById(S.sub),el=$('#sub');if(!g){el.className='';$('#stage').classList.remove('subopen');return}
+ const B=BLADES[S.blade];el.style.cssText=`--c1:${B.c[0]};--c2:${B.c[1]};--c3:${B.c[2]}`;S.gsel=Math.max(0,Math.min(S.gsel,g.worlds.length-1));const w=g.worlds[S.gsel];
+ el.innerHTML=`<div class="pin">${AMB}<div class="phead"><h2>${esc(g.title)}</h2><span style="font-size:15px">${fmt(g.online)} playing · ${fmt(ns(g))} server${ns(g)===1?'':'s'}${ns(g)>g.worlds.length?' (top '+g.worlds.length+' shown)':''}</span></div>
+ <div class="pbody"><div class="lcol"><div class="box menu" role="listbox" aria-label="Servers">${g.worlds.length?g.worlds.map((x,i)=>`<button class="row${i===S.gsel?' sel':''}" data-gi="${i}"><span class="nm">${esc(serverName(x))}</span><span class="ct">${fmt(x.players)}</span></button>`).join(''):'<div class="empty">No servers are up for this game right now. Check back later, or open its hub page.</div>'}</div></div>
+ <div class="rcol">${w?`<div style="font-size:21px;font-weight:600">${esc(serverName(w))}</div><div class="gstat"><span class="dot"></span>${fmt(w.players)} player${w.players===1?'':'s'} on · BYOND ${esc(w.version)}</div><div class="stat" style="max-height:220px">${esc(w.status)}</div><div>Address <code>${esc(w.url)}</code></div>
+  <div class="btns"><a class="pill" href="${validUrl(w.url)?esc(w.url):'#'}" data-join="${esc(g.id)}|${S.gsel}">Join server</a><button class="pill ghost" data-act="copy" data-url="${esc(w.url)}">Copy address</button></div>`:gameDetail(g,0)}</div></div>
+ <div class="tray"><span class="disc">${S.favs.has(g.id)?'★':'☆'}</span><button class="tl" data-act="fav" data-id="${esc(g.id)}">${S.favs.has(g.id)?'In your favorites — press F to remove':'Press F to add to favorites'}</button></div>
+ ${hintsBar([keyHint('Esc','Back',KEYC.esc,'back'),`<a class="lb" href="${esc(hubLink(g))}" target="_blank" rel="noopener"><span class="orb">↗</span><span>Hub page</span></a>`],[keyHint('F','Favorite',KEYC.f,'fav'),keyHint('↵','Join',KEYC.enter,'enter')])}</div>`;
+ el.className='on';$('#stage').classList.add('subopen');keep(el);attach3D()}
+
+/* guide */
+const ckey=k=>String(k||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function whereIs(ck){for(const g of GAMES)for(let i=0;i<g.worlds.length;i++){const w=g.worlds[i];if(w.keys&&w.keys.includes(ck))return{g,w,i}}return null}
+const friendsOnline=()=>S.friends.filter(f=>whereIs(ckey(f))).length;
+const GITEMS=[
+ {n:'Friends',v:()=>`${friendsOnline()} online`,f:()=>openFriends()},
+ {n:'Messages',v:()=>'',f:()=>openMessages()},
+ {sep:1,n:'Open location…',k:'Ctrl+O',f:()=>openPrompt()},
+ {n:'Open file…',k:'Ctrl+F',f:()=>openFile()},
+ {sep:1,n:'Start Dream Daemon…',k:'Ctrl+D',f:()=>startTool('dreamdaemon.exe','Dream Daemon')},
+ {n:'Start Dream Maker…',k:'Ctrl+M',f:()=>startTool('dreammaker.exe','Dream Maker')},
+ {n:'Open BYOND pager',v:()=>'',f:()=>startTool('byond.exe','the BYOND pager')},
+ {sep:1,n:'Preferences…',k:'Ctrl+P',f:()=>{closeGuide();go(4)}},
+ {n:'Fullscreen',v:()=>fsOn()?'On':'Off',k:'F11',f:()=>toggleFS()},
+ {n:'Sound effects',v:()=>S.sound?'On':'Off',f:()=>{S.sound=!S.sound;store.set('sound',S.sound)}},
+ {sep:1,n:'Exit',k:'Ctrl+Q',f:()=>quitApp()},
+];
+function renderGuide(){const l=favList(),now=new Date();
+ $('#guide').innerHTML=`<div class="clock"><span>Guide</span><span>${now.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</span></div>
+ <div class="box card"><button class="picbtn" data-act="editpic" aria-label="Change profile picture">${myPic()}</button><div style="flex:1"><div class="who">${esc(S.key)}</div><div class="kv"><span>Friends online</span><b>${friendsOnline()} / ${S.friends.length}</b><span>Favorites</span><b>${l.length}</b><span>On your favorites</span><b>${fmt(l.reduce((a,g)=>a+g.online,0))}</b></div></div></div>
+ ${S.prompt?`<form id="locf" class="box" style="padding:12px;display:flex;flex-direction:column;gap:8px"><label for="loci" style="font-weight:600">Open location</label><input id="loci" placeholder="byond://BYOND.world.123 or host:port" autocomplete="off" spellcheck="false" style="min-height:40px;border-radius:20px;border:1.5px solid #fffa;background:#0003;padding:0 14px;font-size:16px"><div class="btns"><button class="pill">Join</button><button type="button" class="pill ghost" data-act="cancelloc">Cancel</button></div></form>`:''}
+ <div class="box menu gmenu" role="listbox" aria-label="Guide">${GITEMS.map((it,i)=>`<button class="row${i===S.gi?' sel':''}${it.sep?' gsep':''}" data-gu="${i}"><span class="nm">${it.n}</span><span class="ct">${it.v?it.v():''}${it.k?`<span class="kbd">${it.k}</span>`:''}</span></button>`).join('')}</div>
+ <button class="big" data-act="home">${logo()}BYOND</button>${hintsBar([keyHint('Esc','Close',KEYC.esc,'back')],[keyHint('↵','Select',KEYC.enter,'enter')])}`;
+ if(S.prompt)setTimeout(()=>$('#loci')?.focus(),30)}
+S.gi=0;
+const logo=()=>`<img src="icon.png" alt="" style="width:40px;height:40px">`;
+
+/* ---------- actions ---------- */
+/* ---------- 3D BYOND logo: lives in the open blade's background ----------
+   A real 3D model (three.js): a blue disc with a silver rim and a globe at its heart, three white
+   orbit rings that precess round it, and yellow orbs racing along them with hot white cores, soft
+   glow and light trails (after the classic console boot orbs). The logo turns slowly, and leans a
+   little toward the pointer on a spring. */
+let STAGE_S=1;
+/* ---------- online required ---------- */
+const NET={on:true,lib:true,loadLib:null,timer:0,
+ async probe(){if(HOST)return HOST.probe();if(!navigator.onLine)return false;try{const r=await fetch('data.json?ping='+Date.now(),{cache:'no-store',method:'GET'});return r.ok}catch{return false}},
+ async check(){const ok=(await NET.probe())&&NET.lib!==false;NET.set(ok)},
+ set(ok){NET.on=ok;$('#offline').classList.toggle('on',!ok);clearInterval(NET.timer);
+  if(!ok){NET.timer=setInterval(async()=>{$('#offstat').textContent='Checking…';const p=await NET.probe();if(p){NET.lib=null;NET.loadLib?.();NET.set(true);toast('Back online','✓')}else $('#offstat').textContent='Still offline — checking again every few seconds…'},5000)}}};
+addEventListener('offline',()=>NET.set(false));
+addEventListener('online',()=>NET.check());
+setInterval(()=>{if(NET.on)NET.check()},30000);
+const L3={cv:document.createElement('canvas'),resize:null,kick:null};
+L3.cv.className='logo3d';L3.cv.setAttribute('aria-hidden','true');
+function attach3D(){const pin=(S.sub?document.querySelector('#sub .pin'):document.querySelector(`[data-panel="${S.blade}"] .pin`));
+ if(!pin)return;const amb=pin.querySelector('.amb');if(L3.cv.parentNode!==pin||L3.cv.previousSibling!==amb)pin.insertBefore(L3.cv,amb?amb.nextSibling:pin.firstChild);L3.resize?.();L3.kick?.()}
+{
+ const sc=document.createElement('script');sc.src=HOST?'vendor/three.min.js':'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';sc.async=true;
+ sc.onload=()=>{try{init3D()}catch(e){console.warn('3D logo:',e)}};sc.onerror=()=>{sc.remove();NET.lib=false;NET.check()};document.head.appendChild(sc);NET.loadLib=()=>{if(typeof THREE!=='undefined'||document.querySelector('script[data-three]'))return;const s2=document.createElement('script');s2.dataset.three='1';s2.src=sc.src;s2.onload=()=>{NET.lib=true;try{init3D()}catch(e){}};s2.onerror=()=>{s2.remove()};document.head.appendChild(s2)};
+ function canvasTex(w,h,paint){const c=document.createElement('canvas');c.width=w;c.height=h;paint(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return t}
+ function init3D(){
+  const T=THREE,cv=L3.cv;
+  const R=new T.WebGLRenderer({canvas:cv,alpha:true,antialias:true,premultipliedAlpha:true});
+  R.setClearColor(0x000000,0);R.outputEncoding=T.sRGBEncoding;
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(28,1,.1,60);cam.position.set(0,0,9);
+  scene.add(new T.AmbientLight(0xc8d8ff,.7));
+  const key=new T.DirectionalLight(0xffffff,1.35);key.position.set(-3,5,6);scene.add(key);
+  const rimL=new T.DirectionalLight(0x9fc0ff,1.1);rimL.position.set(5,-3,-4);scene.add(rimL);
+  const fill=new T.PointLight(0xffffff,.6,30);fill.position.set(3,2,6);scene.add(fill);
+  const logo=new T.Group();scene.add(logo);
+  // disc: blue faces, brushed-silver edge and a rolled rim
+  const face=canvasTex(512,512,(x,w)=>{const g=x.createRadialGradient(w*.36,w*.3,w*.04,w*.5,w*.5,w*.62);g.addColorStop(0,'#86afff');g.addColorStop(.55,'#2f5fe0');g.addColorStop(1,'#132c96');x.fillStyle=g;x.fillRect(0,0,w,w)});
+  const faceM=new T.MeshStandardMaterial({map:face,metalness:.2,roughness:.32});
+  const silver=new T.MeshStandardMaterial({color:0xdfe4ee,metalness:.82,roughness:.2,emissive:0x1b2238,emissiveIntensity:.35});
+  const disc=new T.Mesh(new T.CylinderGeometry(1,1,.12,128,1),[silver,faceM,faceM]);disc.rotation.x=Math.PI/2;logo.add(disc);
+  logo.add(new T.Mesh(new T.TorusGeometry(1.03,.075,28,160),silver));
+  // the globe at the heart, ringed in white
+  const earth=canvasTex(1024,512,(x,w,h)=>{const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#5aa8ff');g.addColorStop(.5,'#2a74e6');g.addColorStop(1,'#5aa8ff');x.fillStyle=g;x.fillRect(0,0,w,h);
+   let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;x.fillStyle='#f4f8ff';
+   for(const [cx,cy,n,rr] of [[200,170,60,46],[250,330,45,40],[520,180,70,52],[560,320,40,44],[800,190,65,50],[860,360,30,36],[470,80,25,30]])for(let i=0;i<n;i++){x.beginPath();x.arc(cx+(rnd()-.5)*rr*3,cy+(rnd()-.5)*rr*2.2,rr*(.25+rnd()*.5),0,7);x.fill()}});
+  const globe=new T.Mesh(new T.SphereGeometry(.3,64,48),new T.MeshStandardMaterial({map:earth,metalness:.05,roughness:.45,emissive:0x0b2a6a,emissiveIntensity:.35}));logo.add(globe);
+  const ringW=new T.MeshStandardMaterial({color:0xffffff,metalness:.3,roughness:.25,emissive:0xa9c6ff,emissiveIntensity:.35});
+  logo.add(new T.Mesh(new T.TorusGeometry(.335,.03,16,80),ringW));
+  // three orbit rings, each on its own precessing pivot
+  const ringM=new T.MeshStandardMaterial({color:0xf3f7ff,metalness:.25,roughness:.28,emissive:0xb8d0ff,emissiveIntensity:.4});
+  const rings=[0,1,2].map(i=>{const piv=new T.Group(),tilt=new T.Group(),tor=new T.Mesh(new T.TorusGeometry(.88,.042,18,200),ringM);
+   piv.rotation.z=[Math.PI/2,Math.PI/6,-Math.PI/6][i];tilt.rotation.x=1.2;tilt.add(tor);piv.add(tilt);logo.add(piv);return{piv,tilt,tor,base:piv.rotation.z}});
+  // yellow orbs: white-hot core, yellow glow, a long soft halo and a fading trail
+  const glow=canvasTex(128,128,(x,w)=>{const g=x.createRadialGradient(w/2,w/2,0,w/2,w/2,w/2);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.12,'rgba(255,252,215,1)');g.addColorStop(.26,'rgba(255,214,40,.95)');g.addColorStop(.5,'rgba(255,176,0,.32)');g.addColorStop(1,'rgba(255,160,0,0)');x.fillStyle=g;x.fillRect(0,0,w,w)});
+  const halo=canvasTex(128,128,(x,w)=>{const g=x.createRadialGradient(w/2,w/2,0,w/2,w/2,w/2);g.addColorStop(0,'rgba(255,220,80,.55)');g.addColorStop(.4,'rgba(255,200,40,.18)');g.addColorStop(1,'rgba(255,190,0,0)');x.fillStyle=g;x.fillRect(0,0,w,w)});
+  const TR=18;
+  const orbs=rings.map((r,i)=>{const core=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,depthWrite:false}));core.scale.setScalar(.44);
+   const h=new T.Sprite(new T.SpriteMaterial({map:halo,transparent:true,depthWrite:false}));h.scale.setScalar(1.35);
+   const trail=Array.from({length:TR},(_,k)=>{const sp=new T.Sprite(new T.SpriteMaterial({map:glow,transparent:true,depthWrite:false,opacity:.75*Math.pow(1-k/TR,1.6)}));sp.scale.setScalar(.3*(1-k/TR)+.04);scene.add(sp);return sp});
+   scene.add(core);scene.add(h);return{core,h,trail,hist:[],sp:2.4+i*.55,ph:i*2.1}});
+  // sizing: the model sits right of centre, behind the detail column
+  let W=0,H=0;
+  L3.resize=()=>{const p=cv.parentNode;if(!p)return;const w=p.clientWidth,h=p.clientHeight;if(!w||!h)return;
+   const pr=Math.min(2,(devicePixelRatio||1)*STAGE_S);if(w===W&&h===H&&R.getPixelRatio()===pr)return;W=w;H=h;
+   R.setPixelRatio(pr);R.setSize(w,h,false);cam.aspect=w/h;
+   const compact=document.documentElement.classList.contains('compact');
+   // place the logo with a view offset: centre it at 66% across, 46% down (centred when narrow)
+   const ox=compact?0:(.16*w),oy=compact?0:(.04*h);cam.setViewOffset(w,h,-ox,-oy,w,h);
+   const fit=compact?.95:Math.min(1.05,(h/w)*1.9);cam.position.z=9/fit;cam.updateProjectionMatrix()};
+  // pointer lean, on a spring
+  const hov={x:0,y:0,vx:0,vy:0,tx:0,ty:0};
+  addEventListener('pointermove',e=>{hov.tx=(e.clientX/innerWidth-.5)*.5;hov.ty=(e.clientY/innerHeight-.5)*.35},{passive:true});
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let t=0,prev=0,raf=0;const wp=new T.Vector3();
+  function frame(now){raf=0;if(document.hidden||!cv.parentNode)return;
+   const dt=prev?Math.min(.05,(now-prev)/1000):0;prev=now;if(!reduce)t+=dt;
+   for(let k=0;k<4;k++){const q=dt/4;hov.vx+=(60*(hov.tx-hov.x)-11*hov.vx)*q;hov.x+=hov.vx*q;hov.vy+=(60*(hov.ty-hov.y)-11*hov.vy)*q;hov.y+=hov.vy*q}
+   logo.rotation.y=t*.32+hov.x;logo.rotation.x=Math.sin(t*.37)*.14+hov.y;logo.rotation.z=Math.sin(t*.23)*.05;
+   globe.rotation.y=t*.9;
+   rings.forEach((r,i)=>{r.piv.rotation.z=r.base+t*[.55,-.42,.7][i];r.tilt.rotation.x=1.2+Math.sin(t*(1.1+i*.3)+i)*.14});
+   scene.updateMatrixWorld();
+   orbs.forEach((o,i)=>{const a=t*o.sp+o.ph;wp.set(Math.cos(a)*.88,Math.sin(a)*.88,0);rings[i].tor.localToWorld(wp);
+    o.core.position.copy(wp);o.h.position.copy(wp);o.hist.unshift(wp.clone());if(o.hist.length>TR*2)o.hist.length=TR*2;
+    o.trail.forEach((sp,k)=>{const q=o.hist[Math.min(o.hist.length-1,k*2+1)];sp.position.copy(q);sp.visible=!reduce&&o.hist.length>k*2+1})});
+   R.render(scene,cam);if(!reduce)raf=requestAnimationFrame(frame)}
+  L3.kick=()=>{if(!raf){prev=0;raf=requestAnimationFrame(frame)}};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)L3.kick()});
+  attach3D()}
+}
+
+/* ---------- profile pictures: 20 defaults + upload ---------- */
+const PRESETS=[
+ {n:'Atom',c:['#6f9dff','#1733a8'],g:'<g fill="none" stroke="#fff" stroke-width="3"><ellipse cx="36" cy="36" rx="24" ry="8"/><ellipse cx="36" cy="36" rx="24" ry="8" transform="rotate(60 36 36)"/><ellipse cx="36" cy="36" rx="24" ry="8" transform="rotate(-60 36 36)"/></g><circle cx="36" cy="36" r="6" fill="#fff"/><circle cx="58" cy="38" r="4" fill="#ffd21f"/><circle cx="25" cy="17" r="4" fill="#ffd21f"/><circle cx="27" cy="57" r="4" fill="#ffd21f"/>'},
+ {n:'Globe',c:['#5ab0ff','#0b3c8c'],g:'<circle cx="36" cy="36" r="22" fill="#2a74e6" stroke="#fff" stroke-width="3"/><path d="M24 26c6-4 10 2 8 6s-8 4-6 10-4 6-8 0M42 20c6 2 10 8 6 12s-8-2-10 4 4 10 10 8" fill="#f4f8ff"/>'},
+ {n:'Controller',c:['#9b7bff','#3b1d9c'],g:'<path d="M14 42c0-10 6-16 14-16h16c8 0 14 6 14 16 0 6-4 10-8 8l-6-6H28l-6 6c-4 2-8-2-8-8z" fill="#fff"/><path d="M24 34v8M20 38h8" stroke="#3b1d9c" stroke-width="3"/><circle cx="46" cy="35" r="3" fill="#ff4d6d"/><circle cx="51" cy="40" r="3" fill="#ffd21f"/>'},
+ {n:'Sword',c:['#ff8a5c','#8c1d0b'],g:'<path d="M50 14l8 0 0 8-24 24-8-8z" fill="#eef3ff"/><path d="M22 38l12 12-4 4-4-4-6 6-4-4 6-6-4-4z" fill="#ffd21f"/>'},
+ {n:'Shield',c:['#4fd1a5','#0b5c45'],g:'<path d="M36 12l20 8v14c0 14-9 22-20 26-11-4-20-12-20-26V20z" fill="#fff"/><path d="M36 20l12 5v9c0 9-5 14-12 17z" fill="#0b5c45"/>'},
+ {n:'Rocket',c:['#ff6fae','#5c0b3c'],g:'<path d="M36 10c10 8 12 20 8 34H28c-4-14-2-26 8-34z" fill="#fff"/><circle cx="36" cy="28" r="5" fill="#5ab0ff"/><path d="M28 44l-8 10 10-2zM44 44l8 10-10-2z" fill="#ffd21f"/><path d="M32 46h8l-4 12z" fill="#ff8a00"/>'},
+ {n:'Star',c:['#ffd56b','#b06a00'],g:'<path d="M36 12l7 15 16 2-12 11 3 16-14-8-14 8 3-16-12-11 16-2z" fill="#fff"/>'},
+ {n:'Ghost',c:['#8fa6ff','#1d2a7a'],g:'<path d="M18 58V34a18 18 0 0 1 36 0v24l-6-5-6 5-6-5-6 5-6-5z" fill="#fff"/><circle cx="29" cy="34" r="4" fill="#1d2a7a"/><circle cx="43" cy="34" r="4" fill="#1d2a7a"/>'},
+ {n:'Cat',c:['#ffb35c','#8c4a0b'],g:'<path d="M16 22l10 8h20l10-8v24c0 10-9 16-20 16S16 56 16 46z" fill="#fff"/><circle cx="28" cy="42" r="3.5" fill="#8c4a0b"/><circle cx="44" cy="42" r="3.5" fill="#8c4a0b"/><path d="M33 49h6l-3 3z" fill="#ff6f8a"/>'},
+ {n:'Robot',c:['#9fb4c8','#2e3f52'],g:'<rect x="18" y="22" width="36" height="30" rx="6" fill="#fff"/><path d="M36 22v-8" stroke="#fff" stroke-width="3"/><circle cx="36" cy="12" r="3" fill="#ff4d6d"/><rect x="25" y="31" width="8" height="8" rx="2" fill="#5ab0ff"/><rect x="39" y="31" width="8" height="8" rx="2" fill="#5ab0ff"/><path d="M28 45h16" stroke="#2e3f52" stroke-width="3"/>'},
+ {n:'Pixel heart',c:['#ff6f8a','#7a0b2a'],g:'<path d="M20 22h10v4h4v4h4v-4h4v-4h10v4h4v12h-4v4h-4v4h-4v4h-4v4h-4v-4h-4v-4h-4v-4h-4v-4h-4V26h4z" fill="#fff"/>'},
+ {n:'Crown',c:['#ffe066','#9c6a00'],g:'<path d="M14 26l12 10 10-16 10 16 12-10-4 26H18z" fill="#fff"/><circle cx="36" cy="44" r="4" fill="#ff4d6d"/>'},
+ {n:'Lightning',c:['#6b7bff','#14185c'],g:'<path d="M40 10L20 40h14l-4 22 22-32H38z" fill="#ffd21f" stroke="#fff" stroke-width="2"/>'},
+ {n:'Night',c:['#3a4a9c','#060b2a'],g:'<path d="M44 16a20 20 0 1 0 12 32 16 16 0 0 1-12-32z" fill="#fff"/><circle cx="22" cy="20" r="2" fill="#ffd21f"/><circle cx="54" cy="22" r="1.5" fill="#fff"/><circle cx="16" cy="44" r="1.5" fill="#fff"/>'},
+ {n:'Mushroom',c:['#7ad66b','#1d5c0b'],g:'<path d="M14 36a22 18 0 0 1 44 0z" fill="#ff4d4d"/><circle cx="28" cy="28" r="4" fill="#fff"/><circle cx="44" cy="26" r="5" fill="#fff"/><rect x="28" y="36" width="16" height="18" rx="5" fill="#fff"/>'},
+ {n:'Astronaut',c:['#5ad1ff','#0b3c5c'],g:'<circle cx="36" cy="34" r="20" fill="#fff"/><rect x="24" y="26" width="24" height="16" rx="8" fill="#0b3c5c"/><path d="M30 30h8" stroke="#5ad1ff" stroke-width="3" stroke-linecap="round"/>'},
+ {n:'Flame',c:['#ff7a3d','#7a1200'],g:'<path d="M36 10c4 10 16 16 16 30a16 16 0 0 1-32 0c0-8 4-12 8-16 0 6 2 8 4 8 0-8 0-14 4-22z" fill="#fff"/><path d="M36 38c3 4 8 6 8 12a8 8 0 0 1-16 0c0-4 4-6 8-12z" fill="#ffd21f"/>'},
+ {n:'Alien',c:['#8dff7a','#1d6b0b'],g:'<path d="M36 12c14 0 20 10 20 20 0 14-12 28-20 28S16 46 16 32c0-10 6-20 20-20z" fill="#fff"/><path d="M22 32l12 4-2 8c-6 0-10-6-10-12zM50 32l-12 4 2 8c6 0 10-6 10-12z" fill="#1d6b0b"/>'},
+ {n:'Gem',c:['#5affd6','#0b5c5c'],g:'<path d="M22 20h28l10 12-24 28-24-28z" fill="#fff"/><path d="M12 32h48M30 20l-6 12 12 28 12-28-6-12" fill="none" stroke="#0b5c5c" stroke-width="2"/>'},
+ {n:'Slime',c:['#b78bff','#4a0b8c'],g:'<path d="M14 54c0-18 10-32 22-32s22 14 22 32z" fill="#fff"/><circle cx="29" cy="40" r="4" fill="#4a0b8c"/><circle cx="43" cy="40" r="4" fill="#4a0b8c"/><path d="M31 48c3 2 7 2 10 0" stroke="#4a0b8c" stroke-width="2.5" fill="none" stroke-linecap="round"/>'},
+];
+const presetSvg=(i,cls='')=>{const x=PRESETS[i];if(!x)return '';return `<svg ${cls?`class="${cls}"`:''} viewBox="0 0 72 72" aria-hidden="true"><defs><linearGradient id="pp${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${x.c[0]}"/><stop offset="1" stop-color="${x.c[1]}"/></linearGradient></defs><rect width="72" height="72" fill="url(#pp${i})"/>${x.g}<rect width="72" height="34" fill="#fff" opacity=".12"/></svg>`};
+const validPic=v=>v===''||/^id:\d{1,2}$/.test(v)&&+v.slice(3)<PRESETS.length||/^up:data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v)&&v.length<200000;
+function myPic(){const v=S.pic||'';if(v.startsWith('up:'))return `<img class="pic" src="${esc(v.slice(3))}" alt="">`;if(v.startsWith('id:'))return presetSvg(+v.slice(3),'pic');return avatar(S.key)}
+function setPic(v){if(!validPic(v))return;S.pic=v;saveFavs();sfx('ok');toast(v.startsWith('id:')?`Picture set: ${PRESETS[+v.slice(3)].n}`:v?'Picture updated':'Using your key pattern','◉','#2a74cf');render()}
+async function uploadPic(file){if(!/^image\//.test(file.type)){toast('That isn’t an image.','!','#c9281f');return}if(file.size>15e6){toast('That image is too big (15 MB max).','!','#c9281f');return}
+ try{const bmp=await createImageBitmap(file);const N=160,c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d');
+  const s=Math.min(bmp.width,bmp.height);x.imageSmoothingQuality='high';x.drawImage(bmp,(bmp.width-s)/2,(bmp.height-s)/2,s,s,0,0,N,N);bmp.close?.();
+  let url=c.toDataURL('image/webp',.86);if(!url.startsWith('data:image/webp'))url=c.toDataURL('image/jpeg',.86);setPic('up:'+url)}
+ catch{toast('Couldn’t read that image.','!','#c9281f')}}
+
+let tt;function toast(msg,ic='✓',col='#3c8d16'){const t=$('#toast');t.querySelector('span').textContent=msg;const i=t.querySelector('i');i.textContent=ic;i.style.backgroundColor=col;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3200)}
+function go(b){if(b===S.blade||b<0||b>=BLADES.length)return;S.blade=b;S.sub=null;$('#sub').className='';$('#stage').classList.remove('subopen');closeGuide();sfx('swoosh');layout()}
+function move(d){if(S.guide){S.gi=(S.gi+d+GITEMS.length)%GITEMS.length;renderGuide();sfx('tick');return}
+ if(S.sub==='@friends'){const o=friendOrder();if(!o.length)return;const j=Math.max(0,Math.min(o.indexOf(S.fsel)+d,o.length-1));S.fsel=o[j];renderFriends();sfx('tick');return}
+ if(S.sub){const g=gameById(S.sub);S.gsel=Math.max(0,Math.min(S.gsel+d,g.worlds.length-1));renderSub();sfx('tick');return}
+ const id=BLADES[S.blade].id;S.sel[id]+=d;clampSel(id);sfx('tick');render()}
+function current(){const id=BLADES[S.blade].id,l=itemsFor(id),x=l[S.sel[id]];if(id==='live')return x?.g;if(id==='spotlight'){const s=spotList();return s[S.spot%s.length]}if(id==='system')return null;return x}
+function toggleFav(id){if(!id)return;const g=gameById(id);if(S.favs.has(id)){S.favs.delete(id);toast(`${g.title} removed from favorites`,'☆','#6b6f6a')}else{S.favs.add(id);toast(`${g.title} added to favorites`,'★','#b4861a')}sfx('ok');saveFavs();render()}
+function openSub(g){if(!g)return;S.sub=g.id;S.gsel=0;sfx('ok');renderSub()}
+function closeSub(){S.sub=null;$('#sub').className='';$('#stage').classList.remove('subopen');sfx('back');render()}
+function openGuide(){S.guide=true;renderGuide();$('#guide').classList.add('on');$('#scrim').classList.add('on');sfx('swoosh')}
+function closeGuide(){if(!S.guide)return;S.guide=false;S.prompt=null;$('#guide').classList.remove('on');$('#scrim').classList.remove('on')}
+async function copy(u){try{await navigator.clipboard.writeText(u);toast('Address copied: '+u)}catch{toast('Copy this address: '+u,'i','#2a74cf')}}
+async function joinUrl(url,label,ev){if(!validUrl(url)){toast('That isn’t a BYOND address.','!','#c9281f');return}
+ if(HOST){ev?.preventDefault();sfx('ok');const ok=await HOST.openExternal(url);toast(ok?`Launching ${label||url}…`:'Couldn’t start Dream Seeker. Is BYOND installed?',ok?'▶':'!',ok?'#3c8d16':'#c9281f');return}
+ sfx('ok');
+ if(D?.childProcess){ev?.preventDefault();try{const p=await D.os.platform();const cmd=p==='win32'?`start "" "${url}"`:p==='darwin'?`open "${url}"`:`xdg-open "${url}"`;await D.childProcess.exec(cmd,{timeout:15000});toast(`Launching ${label||url}…`,'▶');return}catch(e){toast('Could not launch Dream Seeker: '+String(e.message||e).slice(0,80),'!','#c9281f')}}
+ try{await navigator.clipboard.writeText(url)}catch{}
+ if(!ev){const a=document.createElement('a');a.href=url;a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
+ toast(`Opening ${url} — if Dream Seeker doesn't start, the address is copied: paste it into BYOND's Open box.`,'▶')}
+async function join(g,i,ev){const w=g?.worlds?.[i];if(!w||!validUrl(w.url)){ev?.preventDefault();toast('That server has no joinable address.','!','#c9281f');return}
+ if(HOST){return joinUrl(w.url,serverName(w),ev||{preventDefault(){}})}
+ sfx('ok');
+ if(D?.childProcess){ev?.preventDefault();try{const p=await D.os.platform();const cmd=p==='win32'?`start "" "${w.url}"`:p==='darwin'?`open "${w.url}"`:`xdg-open "${w.url}"`;await D.childProcess.exec(cmd,{timeout:15000});toast(`Launching ${serverName(w)}…`,'▶');return}catch(e){toast('Could not launch Dream Seeker: '+String(e.message||e).slice(0,80),'!','#c9281f')}}
+ try{await navigator.clipboard.writeText(w.url)}catch{}
+ if(!ev){const a=document.createElement('a');a.href=w.url;a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
+ toast(`Opening ${w.url} — if Dream Seeker doesn't start, the address is copied: paste it into BYOND's Open box.`,'▶')}
+async function toggleFS(){if(HOST){HOST.toggleFullscreen();return}try{if(document.fullscreenElement){fsExited=true;await document.exitFullscreen()}else await document.documentElement.requestFullscreen({navigationUI:'hide'})}catch{toast('Fullscreen is blocked in this view. Install the desktop app, or open the page on its own tab.','!','#c9281f')}}
+function enter(){if(S.guide){GITEMS[S.gi].f();sfx('ok');if(S.guide)renderGuide();return}
+ if(S.sub==='@friends'){const f=S.friends[S.fsel],at=f&&whereIs(ckey(f));if(at)join(at.g,at.i);else if(f)toast(`${f} isn’t on a listed server right now.`,'i','#2a74cf');return}
+ if(S.sub){const g=gameById(S.sub);join(g,S.gsel);return}
+ const id=BLADES[S.blade].id,sel=S.sel[id];
+ if(id==='games'||id==='favorites'){openSub(itemsFor(id)[sel]);return}
+ if(id==='live'){const x=liveList()[sel];if(x)join(x.g,x.g.worlds.indexOf(x.w));return}
+ if(id==='spotlight'){const g=current(),a=['join','fav','more','next'][sel];if(a==='join')join(g,0);else if(a==='fav')toggleFav(g.id);else if(a==='more')openSub(g);else{S.spot++;sfx('swoosh');render()}return}
+ if(id==='system'){const k=SYS[sel].id;sfx('ok');
+  if(k==='key'){$('#ki')?.focus();$('#ki')?.select()}else if(k==='pic'){document.querySelector('.picgrid .pt')?.focus()}else if(k==='fs')toggleFS();else if(k==='sound'){S.sound=!S.sound;store.set('sound',S.sound)}
+  else if(k==='motion'){S.motion=!S.motion;store.set('motion',S.motion);document.documentElement.classList.toggle('reduce',!S.motion)}
+  else if(k==='refresh')refreshLive(true);else if(k==='app')installApp();render()}}
+function back(){if(S.guide&&S.prompt){S.prompt=null;renderGuide();sfx('back');return}if(S.guide){closeGuide();sfx('back');return}if(S.sub){closeSub();return}if(document.activeElement?.id==='q'){document.activeElement.blur();return}}
+async function installApp(){const I=D?.install;if(!I){toast('Install is offered from the Claude desktop app.','i','#2a74cf');return}
+ try{const st=await I.state();if(st==='installed'&&I.open){await I.open()}else if(st==='available'){const r=await I.request();if(r==='installed')toast('Installing BYOND Blades…','⬒','#2a74cf')}else toast('Install is offered from the Claude desktop app.','i','#2a74cf')}catch(e){toast('Install failed: '+String(e.message||e).slice(0,80),'!','#c9281f')}}
+
+/* ---------- the pager's own features, in the guide ---------- */
+function needApp(what){toast(`${what} works in the desktop app (System → Desktop app).`,'i','#2a74cf')}
+async function runPS(script,timeout=20000){const r=await D.childProcess.exec('powershell -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+encPS(script),{timeout});return (r.stdout||'').trim()}
+const FIND_BYOND=String.raw`$p=$null
+$c=(Get-ItemProperty -LiteralPath 'Registry::HKEY_CLASSES_ROOT\byond\shell\open\command' -ErrorAction SilentlyContinue).'(default)'
+if($c -and ($c -match '"([^"]+)"')){$p=Split-Path $matches[1]}
+if(-not $p -or -not (Test-Path (Join-Path $p 'byond.exe'))){$p=$null;foreach($d in @((Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'BYOND\bin'),(Join-Path $env:ProgramFiles 'BYOND\bin'),(Join-Path $env:LOCALAPPDATA 'BYOND\bin'))){if(Test-Path (Join-Path $d 'byond.exe')){$p=$d;break}}}
+`;
+async function appReady(what){if(!D?.childProcess){needApp(what);return false}
+ const p=await D.os.platform().catch(()=>'');if(p!=='win32'){toast(`${what} is set up for Windows.`,'i','#2a74cf');return false}
+ let fa=await D.permissions.state('full-access').catch(()=>'unavailable');if(fa==='prompt'){try{fa=(await D.permissions.request(['full-access']))['full-access']}catch{}}
+ if(fa!=='granted'){toast('Allow full access so the app can start BYOND programs.','i','#2a74cf');return false}return true}
+async function startTool(exe,label){if(!(await appReady(`Starting ${label}`)))return;
+ if(!/^[a-z]+\.exe$/.test(exe))return;
+ toast(`Starting ${label}…`,'▶','#2a74cf');
+ try{const out=await runPS(FIND_BYOND+"\nif(-not $p){'nobyond';exit}\nStart-Process -FilePath (Join-Path $p '"+exe+"');'ok'");
+  if(/nobyond/.test(out))toast('Couldn’t find BYOND on this PC. Install it from byond.com first.','!','#c9281f');else if(!/ok/.test(out))toast(`Couldn’t start ${label}.`,'!','#c9281f')}catch(e){toast(`Couldn’t start ${label}.`,'!','#c9281f')}}
+async function openFile(){if(!(await appReady('Open file')))return;closeGuide();await leaveFS();
+ try{const out=await runPS(FIND_BYOND+String.raw`
+Add-Type -AssemblyName System.Windows.Forms
+$f=New-Object System.Windows.Forms.Form -Property @{TopMost=$true;ShowInTaskbar=$false;WindowState='Minimized'}
+$d=New-Object System.Windows.Forms.OpenFileDialog
+$d.Title='Open a BYOND world'
+$d.Filter='BYOND worlds (*.dmb)|*.dmb|All files (*.*)|*.*'
+if($d.ShowDialog($f) -ne 'OK'){'cancel';exit}
+$exe=if($p){Join-Path $p 'dreamseeker.exe'}else{$null}
+if($exe -and (Test-Path $exe)){Start-Process -FilePath $exe -ArgumentList ('"'+$d.FileName+'"')}else{Start-Process -FilePath $d.FileName}
+'ok'`,600000);
+  if(/ok/.test(out))toast('Opening the world in Dream Seeker…','▶');else if(!/cancel/.test(out))toast('Couldn’t open that file.','!','#c9281f')}catch{toast('Couldn’t open that file.','!','#c9281f')}}
+function openPrompt(){if(!S.guide)openGuide();S.prompt='loc';renderGuide()}
+function submitLoc(v){v=String(v||'').trim();if(!v)return;let url=v;
+ if(!/^byond:\/\//i.test(url))url='byond://'+url.replace(/^\/+/,'');
+ if(!validUrl(url)){toast('Use an address like byond://BYOND.world.123 or 1.2.3.4:5000','!','#c9281f');return}
+ S.prompt=null;closeGuide();joinUrl(url,url)}
+async function openMessages(){
+ if(D?.childProcess){if(!(await appReady('Messages')))return;toast('Your BYOND messages live in the pager — opening it…','✉','#2a74cf');startTool('byond.exe','the BYOND pager');return}
+ toast('BYOND keeps messages inside its pager app, behind your login. Install the desktop app and this opens it for you.','✉','#2a74cf')}
+/* friends */
+function openFriends(){closeGuide();S.sub='@friends';S.fsel=Math.min(S.fsel,Math.max(0,S.friends.length-1));sfx('ok');renderFriends();setTimeout(()=>{if(!S.friends.length)$('#fq')?.focus()},60)}
+function addFriend(v){const k=String(v||'').trim().slice(0,30);if(!k)return;if(!ckey(k)){toast('That isn’t a BYOND key.','!','#c9281f');return}
+ if(S.friends.some(f=>ckey(f)===ckey(k))){toast(`${k} is already on your list.`,'i','#2a74cf');return}
+ S.friends.push(k);S.friends.sort((a,b)=>a.localeCompare(b));S.fsel=S.friends.findIndex(f=>f===k);saveFavs();sfx('ok');
+ const at=whereIs(ckey(k));toast(at?`${k} added — playing ${at.g.title} right now`:`${k} added to friends`,'☺','#2a74cf');renderFriends();$('#fq')&&($('#fq').value='');$('#fq')?.focus()}
+function removeFriend(i){const f=S.friends[i];if(f==null)return;S.friends.splice(i,1);S.fsel=Math.max(0,Math.min(S.fsel,S.friends.length-1));saveFavs();toast(`${f} removed from friends`,'☺','#6b6f6a');renderFriends()}
+function friendOrder(){return S.friends.map((f,i)=>({f,i,on:!!whereIs(ckey(f))})).sort((a,b)=>(b.on-a.on)||a.f.localeCompare(b.f)).map(x=>x.i)}
+function renderFriends(){const el=$('#sub'),B=BLADES[S.blade];el.style.cssText=`--c1:${B.c[0]};--c2:${B.c[1]};--c3:${B.c[2]}`;
+ const list=S.friends.map((f,i)=>({f,i,at:whereIs(ckey(f))})).sort((a,b)=>(!!b.at-!!a.at)||a.f.localeCompare(b.f));
+ const order=list.map(x=>x.i);S.fsel=Math.max(0,Math.min(S.fsel,S.friends.length-1));const cur=list.find(x=>x.i===S.fsel)||list[0];
+ el.innerHTML=`<div class="pin">${AMB}<div class="phead"><h2>Friends</h2><span style="font-size:15px">${friendsOnline()} of ${S.friends.length} online</span></div>
+ <div class="pbody"><div class="lcol"><div class="box menu" role="listbox" aria-label="Friends">${list.length?list.map(x=>`<button class="row${x.i===S.fsel?' sel':''}" data-fi="${x.i}">${avatar(x.f).replace('class="pic"','class="ico"')}<span class="nm">${esc(x.f)}</span><span class="ct">${x.at?`<span class="dot"></span>${esc(x.at.g.title)}`:'<span class="dot off"></span>offline'}</span></button>`).join(''):'<div class="empty">No friends yet. Type a BYOND key below and press Enter. Whenever they’re on a hub server, this list shows where — and you can join them.</div>'}</div></div>
+ <div class="rcol">${cur?friendDetail(cur):'<div class="empty">BYOND keeps your real friends list inside the pager behind your login, so it can’t be read from here. Add the keys you play with and BYOND Blades tracks where they are from the public server lists.</div>'}</div></div>
+ <div class="tray"><span class="disc">+</span><input id="fq" placeholder="Add a friend by BYOND key, then Enter" maxlength="30" autocomplete="off" spellcheck="false" aria-label="Add a friend"><button class="pill" data-act="addfriend" style="min-height:30px">Add</button></div>
+ ${hintsBar([keyHint('Esc','Back',KEYC.esc,'back'),keyHint('Del','Remove',KEYC.s,'')],[keyHint('↵','Join',KEYC.enter,'enter')])}</div>`;
+ el.className='on';$('#stage').classList.add('subopen');keep(el);attach3D()}
+function friendDetail(x){const at=x.at;return `<div class="gd">${avatar(x.f)}<div><div class="gt">${esc(x.f)}</div><div class="gstat">${at?`<span class="dot"></span>Playing ${esc(at.g.title)}`:'<span class="dot off"></span>Not on a listed server'}</div></div></div>
+ ${at?`<div class="sline"><span class="sn">${esc(serverName(at.w))}</span><span class="sp">${fmt(at.w.players)} on</span><a class="pill" href="${validUrl(at.w.url)?esc(at.w.url):'#'}" data-join="${esc(at.g.id)}|${at.i}">Join</a></div><div class="stat" style="max-height:120px">${esc(at.w.status)}</div>`:'<p class="desc">Presence comes from the BYOND hub’s public player lists, so private or unlisted servers won’t show here.</p>'}
+ <div class="btns"><a class="pill ghost" href="https://www.byond.com/members/${encodeURIComponent(ckey(x.f))}" target="_blank" rel="noopener">BYOND profile ↗</a><button class="pill ghost" data-act="msg">Message</button><button class="pill ghost" data-act="rmfriend" data-i="${x.i}">Remove</button></div>`}
+
+/* ---------- live refresh (desktop app) ---------- */
+function pv(v){v=v.trim();if(v.startsWith('"'))return v.slice(1,-1).replace(/\\(.)/g,(m,c)=>c==='n'?'\n':c);if(v.startsWith('list('))return (v.slice(5,-1).match(/"(?:[^"\\]|\\.)*"|[^,()]+/g)||[]).filter(x=>x.trim()).map(pv);const n=Number(v);return isNaN(n)?v:n}
+function parseHub(t){const b={};let cur=null;for(const line of t.split(/\r?\n/)){if(!line.trim())continue;if(!line.startsWith('\t')){cur=b[line.trim()]={};continue}const i=line.indexOf(' = ');if(cur&&i>0)cur[line.slice(0,i).trim()]=pv(line.slice(i+3))}return b}
+function textOf(html){const d=new DOMParser().parseFromString(String(html).replace(/<br\s*\/?>/gi,'\n'),'text/html');return (d.body.textContent||'').replace(/\n\s*\n+/g,'\n').replace(/[ \t]+/g,' ').trim()}
+let refreshing=false;
+async function refreshLive(loud){if(!D?.childProcess||refreshing)return;refreshing=true;if(loud)toast('Refreshing from the BYOND hub…','⟳','#2a74cf');let ok=0;
+ const q=GAMES.slice();const worker=async()=>{while(q.length){const g=q.shift();if(!/^[A-Za-z0-9_]+\/[A-Za-z0-9_]+$/.test(g.path))continue;
+  try{const txt=HOST?await HOST.hub(g.path):(await D.childProcess.exec(`curl -s -m 15 "https://www.byond.com/games/${g.path}?format=text"`,{timeout:20000})).stdout;const b=parseHub(txt);if(!b.general)continue;
+   const ws=Object.entries(b).filter(([k])=>k.startsWith('world/')).map(([,w])=>{const p=Array.isArray(w.players)?w.players:(w.players?[w.players]:[]);return{url:String(w.url||''),status:textOf(w.status||'').slice(0,400),players:p.length,keys:[...new Set(p.map(ckey).filter(Boolean))],version:w.server_version||''}}).sort((a,b)=>b.players-a.players);
+   g.online=ws.reduce((a,w)=>a+w.players,0);g.nservers=ws.length;g.worlds=ws;ok++}catch{}}};
+ await Promise.all([worker(),worker(),worker()]);refreshing=false;
+ if(ok){LIVE_AT=new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'});if(loud)toast(`Live data from ${ok} games`,'✓')}else if(loud)toast('Could not reach the BYOND hub.','!','#c9281f');render()}
+
+/* ---------- favorites persistence ---------- */
+let saving=Promise.resolve();
+function saveFavs(){store.set('favs',[...S.favs]);store.set('key',S.key);store.set('friends',S.friends);store.set('pic',S.pic);if(PREF){const body={favs:[...S.favs],key:S.key,friends:S.friends,pic:S.pic};saving=saving.then(()=>PREF.set(body)).catch(()=>{})}}
+async function initDb(){try{const [db,user]=await Promise.all([use('db'),use('user')]);if(!db||!user)return;const id=await user.id();if(!id)return;
+ PREF=db.doc('data/users/'+id+'/prefs');const s=await PREF.get();
+ if(s.exists){const d=s.data();if(Array.isArray(d.favs))S.favs=new Set(d.favs.filter(x=>typeof x==='string'));if(typeof d.key==='string'&&d.key)S.key=d.key.slice(0,30);if(typeof d.pic==='string'&&validPic(d.pic))S.pic=d.pic;store.set('pic',S.pic);if(Array.isArray(d.friends))S.friends=d.friends.filter(x=>typeof x==='string').map(x=>x.slice(0,30)).slice(0,200);store.set('friends',S.friends);store.set('favs',[...S.favs]);store.set('key',S.key);render()}
+ else saveFavs()}catch{PREF=null}}
+
+/* ---------- desktop app ---------- */
+function appIcon(){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');const r=56;x.fillStyle='#050605';x.beginPath();x.roundRect(0,0,256,256,r);x.fill();
+ BLADES.forEach((B,i)=>{const gx=x.createLinearGradient(0,0,0,256);gx.addColorStop(0,B.c[0]);gx.addColorStop(1,B.c[2]);x.fillStyle=gx;x.beginPath();x.roundRect(40+i*30,44,70-i*6+(i===4?40:0),168,[0,34,34,0]);x.fill()});
+ x.fillStyle='#fff';x.font='bold 64px Segoe UI, Open Sans, sans-serif';x.textAlign='center';x.fillText('B',166,152);return c.toDataURL('image/png')}
+async function iconData(){try{const b=await (await fetch('icon.png')).blob();return await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(b)})}catch{return appIcon()}}
+let fsExited=false;
+async function goFullscreen(){
+ try{await document.documentElement.requestFullscreen({navigationUI:'hide'});return}catch{}
+ try{await D.window.place({anchor:'center',width:20000,height:20000})}catch{}}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function leaveFS(){if(HOST)return;if(!document.fullscreenElement)return;await document.exitFullscreen().catch(()=>{});for(let i=0;i<20&&document.fullscreenElement;i++)await sleep(50);await sleep(350)}
+let reFS=false;
+async function minimize(){if(HOST){HOST.minimize();return}
+ const p=await D?.os?.platform().catch(()=>'');let fa=await D?.permissions?.state('full-access').catch(()=>'unavailable');
+ if(fa==='prompt'){try{fa=(await D.permissions.request(['full-access']))['full-access']}catch{}}
+ if(D?.childProcess&&p==='win32'&&fa==='granted'){try{const r=await D.childProcess.exec('powershell -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+encPS(MIN_PS),{timeout:15000});if(/minimized/.test(r.stdout))return}catch{}}
+ reFS=!!document.fullscreenElement;await leaveFS();
+ for(let i=0;i<4;i++){try{await D.window.hide()}catch{}await sleep(300);if(document.visibilityState==='hidden'||!document.hasFocus())return}}
+function encPS(src){let b='';for(let i=0;i<src.length;i++){const c=src.charCodeAt(i);b+=String.fromCharCode(c&255,c>>8)}return btoa(b)}
+// Closes this app's own window by sending it WM_CLOSE (works in fullscreen; no keystrokes, no focus games)
+const WIN_FIND=`$fg=$null
+$sig='[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,System.Text.StringBuilder s,int n);[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int c);'
+$u=Add-Type -MemberDefinition $sig -Name W -Namespace BB -PassThru
+$fg=$u::GetForegroundWindow()
+$h=$u::FindWindow($null,'BYOND Blades')
+if($h -eq [IntPtr]::Zero){$sb=New-Object System.Text.StringBuilder 512;[void]$u::GetWindowText($fg,$sb,512);if($sb.ToString() -like '*BYOND Blades*'){$h=$fg}}
+if($h -eq [IntPtr]::Zero){$p=Get-Process | Where-Object {$_.MainWindowTitle -like '*BYOND Blades*'} | Select-Object -First 1;if($p){$h=$p.MainWindowHandle}}
+if($h -eq [IntPtr]::Zero){$h=$fg}
+if($h -eq [IntPtr]::Zero){'notfound';exit}`;
+const CLOSE_PS=WIN_FIND+"\n[void]$u::PostMessage($h,0x10,[IntPtr]::Zero,[IntPtr]::Zero);'closed'";
+const MIN_PS=WIN_FIND+"\n[void]$u::ShowWindow($h,6);'minimized'";
+async function quitApp(){if(HOST){HOST.close();return}
+ const p=await D?.os?.platform().catch(()=>'');
+ if(D?.childProcess&&p==='win32'){
+  let fa=await D.permissions.state('full-access').catch(()=>'unavailable');
+  if(fa==='prompt'){try{fa=(await D.permissions.request(['full-access']))['full-access']}catch{}}
+  if(fa==='granted'){
+   toast('Closing…','✕','#c9281f');
+   try{const r=await D.childProcess.exec('powershell -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+encPS(CLOSE_PS),{timeout:15000});
+    if(/closed/.test(r.stdout))return}catch{}
+   toast('Couldn’t close the window — press Alt+F4.','!','#c9281f');return}
+  toast('Allow full access (System → Desktop app) so ✕ can close the app. Alt+F4 always works.','i','#2a74cf');return}
+ await leaveFS();toast('Use the window’s own ✕ (top-right) or Alt+F4 to close.','i','#2a74cf')}
+addEventListener('pointerdown',e=>{if(HOST||e.target.closest?.('#winctl'))return;if(reFS&&D?.fs&&!document.fullscreenElement){reFS=false;document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{})}},{capture:true});
+async function pressKey(keys){try{await D.childProcess.exec(`powershell -NoProfile -WindowStyle Hidden -Command "(New-Object -ComObject WScript.Shell).SendKeys('${keys}')"`,{timeout:8000});return true}catch{return false}}
+async function fillDisplay(){
+ try{const [b,ds]=await Promise.all([D.window.getBounds(),D.screen.getAllDisplays()]);const cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const d=ds.find(d=>cx>=d.bounds.x&&cx<d.bounds.x+d.bounds.width&&cy>=d.bounds.y&&cy<d.bounds.y+d.bounds.height)||ds[0];await D.window.setBounds(d.bounds);return}catch{}
+ try{await D.window.place({anchor:'center',width:20000,height:20000})}catch{}}
+async function initDesktop(){try{D=await use('desktop')}catch{D=null}
+ if(D?.fs){iconData().then(u=>D.app?.dock?.setIcon(u)).catch(()=>{});
+  let perms={};try{perms=await D.permissions.state()}catch{}
+  const ask=['overlay','full-access'].filter(n=>perms[n]==='prompt');
+  if(ask.length){try{perms=await D.permissions.request(ask)}catch{}}
+  const base={backgroundColor:'#000000',minWidth:720,minHeight:460};
+  let applied=null;
+  if(perms.overlay==='granted'){try{applied=await D.window.setOptions({...base,frame:false,dragHeight:0})}catch{}}
+  if(!applied){try{applied=await D.window.setOptions(base)}catch{}}
+  if(applied?.reloading)return;
+  if(applied?.options?.frame===false)document.documentElement.classList.add('frameless');
+  $('#winctl').hidden=false;
+  await fillDisplay();
+  const plat=await D.os.platform().catch(()=>'');
+  if(HOST){refreshLive(false);setInterval(()=>refreshLive(false),120000);HOST.onFullscreen?.(v=>{document.documentElement.classList.toggle('isfs',v);render();fit()});document.documentElement.classList.toggle('isfs',fsOn());render();return}
+  // real fullscreen needs a key press: on Windows the app presses F11 for itself
+  if(!document.fullscreenElement){try{await document.documentElement.requestFullscreen({navigationUI:'hide'})}catch{}}
+  if(!document.fullscreenElement&&perms['full-access']==='granted'&&plat==='win32'){await sleep(400);if(document.hasFocus()&&!document.fullscreenElement)await pressKey('{F11}')}
+  const once=e=>{if(e?.target?.closest?.('#winctl'))return;if(!document.fullscreenElement&&!fsExited)document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{})};
+  addEventListener('pointerdown',once,{once:true,capture:true});addEventListener('keydown',e=>{if(e.key!=='F11'&&!(e.altKey&&e.key==='Enter'))once()},{once:true,capture:true});
+  if(perms['full-access']==='granted')refreshLive(false)}
+ else if(D?.install){try{full=await D.install.state()}catch{}}
+ render()}
+
+/* ---------- input ---------- */
+document.addEventListener('keydown',e=>{if(!NET.on&&e.key!=='F11'){e.preventDefault();return}const inInput=e.target.matches?.('input');
+ if((e.ctrlKey||e.metaKey)&&!e.altKey){const m={o:()=>{openGuide();openPrompt()},f:()=>openFile(),d:()=>startTool('dreamdaemon.exe','Dream Daemon'),m:()=>startTool('dreammaker.exe','Dream Maker'),p:()=>{closeGuide();go(4)},q:()=>quitApp()}[e.key.toLowerCase()];if(m){e.preventDefault();m();return}}
+ if(inInput&&e.target.id==='fq'&&e.key==='Enter'){e.preventDefault();addFriend(e.target.value);return}
+ if(e.key==='F11'||(e.altKey&&e.key==='Enter')){e.preventDefault();toggleFS();return}
+ if(inInput){if(e.key==='Escape'){e.target.blur();e.preventDefault()}else if(e.target.id==='q'&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();move(e.key==='ArrowDown'?1:-1)}else if(e.target.id==='q'&&e.key==='Enter'){e.preventDefault();enter()}return}
+ const k=e.key;
+ if(k==='ArrowRight'||k===']'||k==='e'||k==='E'){if(!S.sub&&!S.guide){e.preventDefault();go(S.blade+1)}}
+ else if(k==='ArrowLeft'||k==='['||k==='q'||k==='Q'){if(!S.sub&&!S.guide){e.preventDefault();go(S.blade-1)}}
+ else if(k==='ArrowDown'){e.preventDefault();move(1)}else if(k==='ArrowUp'){e.preventDefault();move(-1)}
+ else if(k==='PageDown'){e.preventDefault();move(8)}else if(k==='PageUp'){e.preventDefault();move(-8)}
+ else if((k==='Enter'||k===' ')&&e.target.matches?.('label[for=picup]')){e.preventDefault();$('#picup').click()}
+ else if((k==='Enter'||k===' ')&&e.target.matches?.('.pt,.picbtn')){e.preventDefault();e.target.click()}
+ else if(k==='Enter'||k===' '){e.preventDefault();enter()}
+ else if(k==='Escape'||k==='Backspace'){e.preventDefault();back()}
+ else if(k==='f'||k==='F'){if(S.sub==='@friends')return;const g=S.sub?gameById(S.sub):current();if(g&&!S.guide)toggleFav(g.id)}
+ else if(k==='Delete'&&S.sub==='@friends'){removeFriend(S.fsel)}
+ else if(k==='g'||k==='G'||k==='Home'){e.preventDefault();S.guide?closeGuide():openGuide()}
+ else if((k==='s'||k==='S')&&BLADES[S.blade].id==='games'){const o=['popular','online','az'];S.sort=o[(o.indexOf(S.sort)+1)%3];S.sel.games=0;sfx('tick');render()}
+ else if(k==='/'){e.preventDefault();if(BLADES[S.blade].id!=='games')go(2);setTimeout(()=>$('#q')?.focus(),60)}
+ else if(/^[1-5]$/.test(k)){go(+k-1)}});
+document.addEventListener('click',e=>{const t=e.target.closest('button,a');if(!t)return;if(t.id==='offretry'){$('#offstat').textContent='Checking…';NET.lib=null;NET.loadLib?.();NET.check();return}if(!NET.on)return;
+ if(t.dataset.tab!=null){go(+t.dataset.tab);return}
+ if(t.dataset.join){const [id,i]=t.dataset.join.split('|');join(gameById(id),+i,e);return}
+ if(t.dataset.gu!=null){S.gi=+t.dataset.gu;GITEMS[S.gi].f();sfx('ok');if(S.guide)renderGuide();return}
+ if(t.dataset.fi!=null){const i=+t.dataset.fi;if(i===S.fsel)enter();else{S.fsel=i;sfx('tick');renderFriends()}return}
+ if(t.dataset.gi!=null){const i=+t.dataset.gi;if(i===S.gsel)enter();else{S.gsel=i;sfx('tick');renderSub()}return}
+ if(t.dataset.pic!=null){setPic(t.dataset.pic);return}
+ if(t.dataset.act==='editpic'){closeGuide();S.sel.system=SYS.findIndex(x=>x.id==='pic');if(S.blade!==4)go(4);else render();setTimeout(()=>document.querySelector('.picgrid .pt')?.focus(),80);return}
+ if(t.dataset.sort){S.sort=t.dataset.sort;S.sel.games=0;sfx('tick');render();return}
+ if(t.dataset.i!=null&&t.closest('.panel')){const id=BLADES[S.blade].id,i=+t.dataset.i;if(i===S.sel[id])enter();else{S.sel[id]=i;sfx('tick');render()}return}
+ const a=t.dataset.act;if(!a)return;
+ if(a==='fav')toggleFav(t.dataset.id||(S.sub?S.sub:current()?.id));else if(a==='open')openSub(gameById(t.dataset.id));else if(a==='copy')copy(t.dataset.url);
+ else if(a==='enter')enter();else if(a==='back')back();else if(a==='guide')S.guide?closeGuide():openGuide();else if(a==='sort'){const o=['popular','online','az'];S.sort=o[(o.indexOf(S.sort)+1)%3];render()}
+ else if(a==='fs')toggleFS();else if(a==='min'){minimize()}else if(a==='quit'){quitApp()}else if(a==='refresh'){D?.childProcess?refreshLive(true):go(4)}else if(a==='install')installApp();else if(a==='home'){closeGuide();S.blade=-1;go(0)}
+ else if(a==='cancelloc'){S.prompt=null;renderGuide()}else if(a==='addfriend'){addFriend($('#fq')?.value||'')}else if(a==='rmfriend'){removeFriend(+t.dataset.i)}else if(a==='msg'){openMessages()}
+ else if(a==='quick'){const best=favList().flatMap(g=>g.worlds.map((w,i)=>({g,w,i}))).sort((a,b)=>b.w.players-a.w.players)[0];if(best)join(best.g,best.i,e)}});
+document.addEventListener('dblclick',e=>{if(e.target.closest('.row'))e.preventDefault()});
+document.addEventListener('change',e=>{if(e.target.id==='picup'&&e.target.files?.[0])uploadPic(e.target.files[0])});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;S.sel.games=0;render()}});
+document.addEventListener('submit',e=>{if(e.target.id==='locf'){e.preventDefault();submitLoc($('#loci').value);return}if(e.target.id==='kf'){e.preventDefault();const v=$('#ki').value.trim().slice(0,30)||'Guest';S.key=v;saveFavs();toast('Key saved: '+v);render()}});
+$('#scrim').addEventListener('click',()=>{closeGuide();sfx('back')});
+document.addEventListener('fullscreenchange',()=>{if(HOST)return;document.documentElement.classList.toggle('isfs',!!document.fullscreenElement);render();fit()});
+document.addEventListener('wheel',e=>{if(e.target.closest('.menu'))return;if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&Math.abs(e.deltaX)>30&&!S.sub){go(S.blade+(e.deltaX>0?1:-1))}},{passive:true});
+
+/* window buttons appear only when the pointer comes near the top-right corner */
+addEventListener('pointermove',e=>{const w=$('#winctl');if(!w)return;w.classList.toggle('show',e.clientX>innerWidth-170&&e.clientY<90)},{passive:true});
+document.documentElement.addEventListener('mouseleave',()=>$('#winctl')?.classList.remove('show'));
+$('#wmin').addEventListener('click',e=>{e.stopPropagation();minimize()});
+$('#wquit').addEventListener('click',e=>{e.stopPropagation();quitApp()});
+/* ---------- pointer: the animated BYOND logo ---------- */
+if(matchMedia('(pointer: fine)').matches){
+ const c=$('#cur');let cx=-99,cy=-99,q=0;
+ const put=()=>{q=0;c.style.transform=`translate(${cx}px,${cy}px)`};
+ addEventListener('pointermove',e=>{if(e.pointerType==='touch'){c.style.display='none';document.documentElement.classList.remove('ccur');return}
+  cx=e.clientX;cy=e.clientY;if(c.style.display!=='block'){c.style.display='block';document.documentElement.classList.add('ccur')}
+  c.classList.toggle('hot',!!e.target.closest?.('button,a,[data-act]'));c.style.visibility=e.target.matches?.('input')?'hidden':'visible';
+  if(!q)q=requestAnimationFrame(put)},{passive:true});
+ addEventListener('pointerdown',()=>c.classList.add('down'),{passive:true});
+ addEventListener('pointerup',()=>c.classList.remove('down'),{passive:true});
+ document.documentElement.addEventListener('mouseleave',()=>{c.style.display='none'});
+}
+
+/* ---------- fit ---------- */
+function fit(){const st=$('#stage'),w=innerWidth,h=innerHeight,s=Math.min(h/720,w/1180);const compact=w<760||s<.5;document.documentElement.classList.toggle('compact',compact);
+ if(compact){st.style.transform='';STAGE_S=1;L3.resize?.();return}
+ const sw=w/s,sh=h/s;st.style.setProperty('--sw',sw+'px');st.style.setProperty('--sh',sh+'px');st.style.setProperty('--pw',(sw-164)+'px');st.style.transform=`scale(${s})`;STAGE_S=s;L3.resize?.()}
+new ResizeObserver(fit).observe(document.documentElement);fit();
+setInterval(()=>{if(S.guide)renderGuide()},30000);
+document.documentElement.classList.toggle('reduce',!S.motion);
+
+/* ---------- boot ---------- */
+const boot=$('#boot');let booted=false;const endBoot=()=>{if(booted)return;booted=true;boot.classList.add('out');setTimeout(()=>boot.remove(),800)};
+boot.addEventListener('click',endBoot);const bootKey=e=>{if(e.key==='F11')return;removeEventListener('keydown',bootKey);endBoot()};addEventListener('keydown',bootKey);
+const t0=performance.now();
+fetch('data.json').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(d=>{GAMES=d.games||[];FETCHED=d.fetched||'';
+ S.blade=favList().length?1:2;renderBlades();setTimeout(endBoot,Math.max(0,3000-(performance.now()-t0)))})
+ .catch(()=>{renderBlades();endBoot();toast('Could not load the game list.','!','#c9281f')});
+initDb();initDesktop();NET.check();
+}
+</script>
+</body>
+</html>

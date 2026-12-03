@@ -1,0 +1,9 @@
+{
+  "name": "byond-blades",
+  "productName": "BYOND Blades",
+  "version": "1.0.0",
+  "description": "A blades-style dashboard for the BYOND hub",
+  "main": "main.js",
+  "author": "BYOND Blades",
+  "license": "MIT"
+}
